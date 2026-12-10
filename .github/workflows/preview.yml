@@ -63,8 +63,8 @@ jobs:
           }
           shot 01-kendaraan
           shot 02-xray -CMXray
-          shot 03-detail-oli -CMSelect oli_mesin
-          shot 04-detail-cvt -CMSelect servis_cvt
+          shot 03-tunjuk-oli -CMSelect oli_mesin
+          shot 04-detail-cvt -CMSelect servis_cvt -CMDetail
           shot 05-daftar-komponen -CMScroll
           shot 06-perjalanan -CMTab trips
           shot 07-detail-perjalanan -CMTab trips -CMTrip

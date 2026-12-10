@@ -6,7 +6,7 @@ import MotorCore
 ///   -CMDemo            (atau dijalankan di Appetize.io) pakai data contoh di folder sementara (data asli tidak tersentuh)
 ///   -CMTab <nama>      vehicle | trips | history | settings
 ///   -CMXray            nyalakan mode X-ray
-///   -CMSelect <kunci>  buka detail komponen, mis. oli_mesin
+///   -CMSelect <kunci>  tunjuk komponen di model 3D, mis. oli_mesin (+ -CMDetail untuk membuka detailnya)
 ///   -CMTrip            buka detail perjalanan pertama
 ///   -CMStats           tab Riwayat langsung ke Statistik
 ///   -CMScroll          gulir tab Kendaraan ke daftar komponen
@@ -27,6 +27,7 @@ enum DemoMode {
     }
 
     static var selectKey: String? { value(after: "-CMSelect") }
+    static var openDetail: Bool { args.contains("-CMDetail") }
 
     static var tab: Router.Tab? {
         switch value(after: "-CMTab") {

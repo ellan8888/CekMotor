@@ -12,11 +12,47 @@ struct MotorSceneState: Equatable {
     var focusedTag: String? = nil
 }
 
+/// Posisi layar (titik) bagian yang sedang difokus, untuk garis penunjuk label.
+/// Dipisah jadi objek sendiri supaya hanya label yang digambar ulang tiap frame, bukan seluruh layar.
+@MainActor
+@Observable
+final class SceneAnchorStore {
+    var point: CGPoint?
+}
+
+/// Data pelacakan yang dibaca dari thread render SceneKit.
+final class AnchorTracker: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _center: SCNVector3?
+    private var _lastSent: CGPoint?
+    weak var root: SCNNode?
+    var send: ((CGPoint?) -> Void)?
+
+    var center: SCNVector3? {
+        get { lock.lock(); defer { lock.unlock() }; return _center }
+        set { lock.lock(); _center = newValue; _lastSent = nil; lock.unlock() }
+    }
+
+    /// Kirim titik baru hanya kalau bergeser lebih dari setengah poin.
+    func shouldSend(_ p: CGPoint?) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        switch (p, _lastSent) {
+        case (nil, nil): return false
+        case let (a?, b?) where abs(a.x - b.x) < 0.5 && abs(a.y - b.y) < 0.5: return false
+        default:
+            _lastSent = p
+            return true
+        }
+    }
+}
+
 struct MotorSceneView: UIViewRepresentable {
     var resource: String
     var bodyHex: String
     var state: MotorSceneState
+    var anchorStore: SceneAnchorStore? = nil
     var onTapTag: (String) -> Void = { _ in }
+    var onTapEmpty: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -30,6 +66,8 @@ struct MotorSceneView: UIViewRepresentable {
         view.autoenablesDefaultLighting = false
         context.coordinator.setup(view: view, resource: resource, bodyHex: bodyHex)
         context.coordinator.onTapTag = onTapTag
+        context.coordinator.onTapEmpty = onTapEmpty
+        context.coordinator.attach(anchorStore)
         context.coordinator.apply(state, animated: false)
         return view
     }
@@ -37,6 +75,8 @@ struct MotorSceneView: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator
         c.onTapTag = onTapTag
+        c.onTapEmpty = onTapEmpty
+        c.attach(anchorStore)
         if c.resource != resource {
             c.setup(view: view, resource: resource, bodyHex: bodyHex)
             c.apply(state, animated: false)
@@ -47,11 +87,39 @@ struct MotorSceneView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, SCNSceneRendererDelegate {
         var resource = ""
         var bodyHex = ""
         var lastState: MotorSceneState?
         var onTapTag: (String) -> Void = { _ in }
+        var onTapEmpty: () -> Void = {}
+        nonisolated let tracker = AnchorTracker()
+        private weak var anchorStore: SceneAnchorStore?
+
+        func attach(_ store: SceneAnchorStore?) {
+            guard store !== anchorStore else { return }
+            anchorStore = store
+            tracker.send = { [weak store] p in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let store else { return }
+                        if store.point != p { store.point = p }
+                    }
+                }
+            }
+        }
+
+        /// Dipanggil SceneKit setelah tiap frame: proyeksikan pusat bagian yang difokus ke layar.
+        nonisolated func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+            guard let center = tracker.center, let root = tracker.root else {
+                if tracker.shouldSend(nil) { tracker.send?(nil) }
+                return
+            }
+            let world = root.presentation.convertPosition(center, to: nil)
+            let p = renderer.projectPoint(world)
+            let point: CGPoint? = (p.z > 0 && p.z < 1) ? CGPoint(x: CGFloat(p.x), y: CGFloat(p.y)) : nil
+            if tracker.shouldSend(point) { tracker.send?(point) }
+        }
 
         private weak var view: SCNView?
         private var model: LoadedMotorModel?
@@ -98,6 +166,8 @@ struct MotorSceneView: UIViewRepresentable {
 
             view.scene = scene
             view.pointOfView = cameraNode
+            view.delegate = self
+            tracker.root = turntable
             view.gestureRecognizers?.forEach { view.removeGestureRecognizer($0) }
             view.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
             view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:))))
@@ -263,8 +333,40 @@ struct MotorSceneView: UIViewRepresentable {
                     m.emission.intensity = CGFloat(value)
                 }
                 model.nodes(withTags: [tag]).first?.runAction(.repeatForever(pulse), forKey: "pulse")
-                if previous?.focusedTag != tag { rotate(toShow: tag, animated: animated) }
+                if previous?.focusedTag != tag {
+                    tracker.center = focusCenter(tag)
+                    rotate(toShow: tag, animated: animated)
+                    animateZoom(to: 0.86, animated: animated)
+                }
+            } else if previous?.focusedTag != nil {
+                tracker.center = nil
+                animateZoom(to: 1, animated: animated)
             }
+        }
+
+        /// Titik tengah semua bagian dengan tag ini (koordinat model, sebelum diputar).
+        private func focusCenter(_ tag: String) -> SCNVector3? {
+            guard let model else { return nil }
+            var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude), hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+            var any = false
+            for node in model.nodes(withTags: [tag]) {
+                let (a, b) = node.boundingBox
+                lo = simd_min(lo, SIMD3<Float>(Float(a.x), Float(a.y), Float(a.z)))
+                hi = simd_max(hi, SIMD3<Float>(Float(b.x), Float(b.y), Float(b.z)))
+                any = true
+            }
+            guard any else { return nil }
+            let c = (lo + hi) / 2
+            return SCNVector3(c.x, c.y, c.z)
+        }
+
+        private func animateZoom(to value: Float, animated: Bool) {
+            zoom = value
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = animated ? 0.7 : 0
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            updateCamera()
+            SCNTransaction.commit()
         }
 
         // MARK: Kamera & gestur
@@ -338,8 +440,9 @@ struct MotorSceneView: UIViewRepresentable {
                     return
                 }
                 // Dalam tampilan biasa, bodi yang tertutup menghalangi bagian di belakangnya.
-                if !xray { return }
+                if !xray { break }
             }
+            onTapEmpty()
         }
     }
 }

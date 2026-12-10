@@ -10,7 +10,11 @@ struct VehicleHomeView: View {
 
     @State private var segment: Segment = .components
     @State private var xray = DemoMode.xray
+    /// Komponen yang sedang ditunjuk di model 3D (label + garis penunjuk).
+    @State private var focused: TrackedComponent?
+    /// Komponen yang detailnya sedang dibuka (sheet).
     @State private var selected: TrackedComponent?
+    @State private var anchorStore = SceneAnchorStore()
     @State private var showOdometer = false
     @State private var showService = false
     @State private var showAddVehicle = false
@@ -36,14 +40,13 @@ struct VehicleHomeView: View {
                     trackingCard(record)
                     scene(record, estimates: estimates, attention: attention)
                     if !attention.isEmpty {
-                        attentionCard(Array(attention.prefix(3)), total: attention.count)
+                        attentionCard(Array(attention.prefix(3)), total: attention.count) { c in focus(c, proxy: proxy) }
                     }
                     segmentBar.id("components")
                     switch segment {
                     case .components:
                         ComponentGrid(record: record, estimates: estimates) { c in
-                            withAnimation { proxy.scrollTo("top", anchor: .top) }
-                            selected = c
+                            focus(c, proxy: proxy)
                         }
                     case .maintenance:
                         ServiceListView(record: record, limit: nil)
@@ -55,7 +58,11 @@ struct VehicleHomeView: View {
             .background(Theme.background.ignoresSafeArea())
             .onAppear {
                 guard DemoMode.isOn else { return }
-                if let key = DemoMode.selectKey { selected = record.components.first { $0.key == key } }
+                if let key = DemoMode.selectKey {
+                    let c = record.components.first { $0.key == key }
+                    focused = c
+                    if DemoMode.openDetail { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { selected = c } }
+                }
                 if DemoMode.scrollToComponents {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo("components", anchor: .top) }
                 }
@@ -71,6 +78,13 @@ struct VehicleHomeView: View {
         .sheet(isPresented: $showService) { ServiceFormView(vehicleID: record.id, preselected: []) }
         .sheet(isPresented: $showAddVehicle) { VehicleEditView(existing: nil) }
         .sheet(isPresented: $showAutoTrackInfo) { AutoTrackSheet().presentationDetents([.medium]) }
+    }
+
+    /// Naik ke atas, lalu tunjuk bagiannya di model 3D (detail baru dibuka lewat tombol di label).
+    private func focus(_ c: TrackedComponent, proxy: ScrollViewProxy) {
+        withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo("top", anchor: .top) }
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.86).delay(0.12)) { focused = c }
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
     }
 
     // MARK: Header
@@ -152,7 +166,7 @@ struct VehicleHomeView: View {
 
     private func sceneState(_ record: VehicleRecord, estimates: [UUID: ComponentEstimate],
                             attention: [(TrackedComponent, ComponentEstimate)]) -> MotorSceneState {
-        if let sel = selected, let c = record.components.first(where: { $0.id == sel.id }) {
+        if let sel = focused ?? selected, let c = record.components.first(where: { $0.id == sel.id }) {
             let status = estimates[c.id]?.status ?? .noData
             let hex = Theme.hex(for: status)
             var map: [String: String] = [:]
@@ -175,19 +189,24 @@ struct VehicleHomeView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 28))
             MotorSceneView(resource: record.vehicle.model.sceneResource,
                            bodyHex: record.vehicle.colorHex,
-                           state: sceneState(record, estimates: estimates, attention: attention)) { tag in
-                if let c = record.components.first(where: { $0.isEnabled && $0.partTags.contains(tag) && (estimates[$0.id]?.status.needsAttention ?? false) })
-                    ?? record.components.first(where: { $0.isEnabled && $0.partTags.contains(tag) }) {
-                    selected = c
-                }
-            }
-            HStack(spacing: 10) {
-                if selected != nil {
-                    Text(selected?.name ?? "")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(Capsule().fill(.ultraThinMaterial))
-                }
+                           state: sceneState(record, estimates: estimates, attention: attention),
+                           anchorStore: anchorStore,
+                           onTapTag: { tag in
+                               if let c = record.components.first(where: { $0.isEnabled && $0.partTags.contains(tag) && (estimates[$0.id]?.status.needsAttention ?? false) })
+                                   ?? record.components.first(where: { $0.isEnabled && $0.partTags.contains(tag) }) {
+                                   withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { focused = c }
+                               }
+                           },
+                           onTapEmpty: {
+                               if focused != nil { withAnimation(.easeInOut(duration: 0.3)) { focused = nil } }
+                           })
+            if let f = focused, let c = record.components.first(where: { $0.id == f.id }) {
+                PartCallout(store: anchorStore, component: c, estimate: estimates[c.id],
+                            onDetail: { selected = c },
+                            onClose: { withAnimation(.easeInOut(duration: 0.3)) { focused = nil } })
+                    .id(c.id)
+                    .transition(.opacity)
+            } else {
                 Button {
                     withAnimation { xray.toggle() }
                 } label: {
@@ -197,19 +216,21 @@ struct VehicleHomeView: View {
                         .background(Capsule().fill(.ultraThinMaterial))
                 }
                 .foregroundStyle(.white)
+                .padding(12)
+                .transition(.opacity)
             }
-            .padding(12)
         }
         .frame(height: 330)
     }
 
     // MARK: Perlu perhatian
 
-    private func attentionCard(_ items: [(TrackedComponent, ComponentEstimate)], total: Int) -> some View {
+    private func attentionCard(_ items: [(TrackedComponent, ComponentEstimate)], total: Int,
+                               onSelect: @escaping (TrackedComponent) -> Void) -> some View {
         VStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { i in
                 let pair = items[i]
-                Button { selected = pair.0 } label: {
+                Button { onSelect(pair.0) } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(pair.0.name).font(.headline).foregroundStyle(.white)
