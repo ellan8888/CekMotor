@@ -15,9 +15,14 @@ public enum PartTag {
     public static let tireFront = "tire_front"
     public static let tireRear = "tire_rear"
     public static let throttleBody = "throttle_body"
+    /// Isi CVT (terlihat saat cover CVT dibuka di X-ray).
+    public static let cvtBelt = "cvt_belt"
+    public static let cvtRoller = "cvt_roller"
+    public static let cvtClutch = "cvt_clutch"
 
     public static let all: [String] = [engineOil, finalGear, airFilter, cvt, sparkPlug, brakeFront, brakeRear,
-                                       brakeFluid, coolant, battery, tireFront, tireRear, throttleBody]
+                                       brakeFluid, coolant, battery, tireFront, tireRear, throttleBody,
+                                       cvtBelt, cvtRoller, cvtClutch]
 }
 
 /// Templat komponen bawaan untuk satu model kendaraan.
@@ -84,15 +89,15 @@ public enum ComponentCatalog {
                           note: "Bersihkan ruang CVT dan filter udara CVT, cek roller dan slider."),
         ComponentTemplate(key: "v_belt", name: "V-Belt", category: .cvt,
                           intervalKm: 24000, intervalMonths: 24, icon: "infinity",
-                          partTags: [PartTag.cvt], isImportant: true,
+                          partTags: [PartTag.cvtBelt], isImportant: true,
                           note: "Cek retak atau aus tiap servis CVT."),
         ComponentTemplate(key: "roller_slider", name: "Roller & Slider", category: .cvt,
                           intervalKm: 24000, intervalMonths: nil, icon: "circle.grid.2x1.fill",
-                          partTags: [PartTag.cvt], isImportant: false,
+                          partTags: [PartTag.cvtRoller], isImportant: false,
                           note: "Ganti lebih cepat kalau tarikan awal terasa kasar atau ada bunyi."),
         ComponentTemplate(key: "kampas_ganda", name: "Kampas Kopling Ganda", category: .cvt,
                           intervalKm: 30000, intervalMonths: nil, icon: "circle.dashed",
-                          partTags: [PartTag.cvt], isImportant: false,
+                          partTags: [PartTag.cvtClutch], isImportant: false,
                           note: "Tanda aus: motor bergetar (gredek) saat mulai jalan."),
         ComponentTemplate(key: "kampas_rem_depan", name: "Kampas Rem Depan", category: .rem,
                           intervalKm: 15000, intervalMonths: nil, icon: "circle.circle.fill",

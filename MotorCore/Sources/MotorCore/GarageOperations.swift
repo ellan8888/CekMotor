@@ -63,6 +63,24 @@ public extension Garage {
 
     // MARK: Komponen
 
+    /// Samakan tag model 3D komponen bawaan dengan katalog terbaru (dipanggil saat aplikasi dibuka).
+    /// Mengembalikan true kalau ada yang berubah.
+    @discardableResult
+    mutating func refreshCatalogPartTags() -> Bool {
+        var changed = false
+        for vi in vehicles.indices {
+            let model = vehicles[vi].vehicle.model
+            for ci in vehicles[vi].components.indices {
+                let key = vehicles[vi].components[ci].key
+                guard let t = ComponentCatalog.template(forKey: key, model: model),
+                      vehicles[vi].components[ci].partTags != t.partTags else { continue }
+                vehicles[vi].components[ci].partTags = t.partTags
+                changed = true
+            }
+        }
+        return changed
+    }
+
     mutating func updateComponent(_ component: TrackedComponent, in vehicleID: UUID) {
         guard let vi = index(of: vehicleID),
               let ci = vehicles[vi].components.firstIndex(where: { $0.id == component.id }) else { return }

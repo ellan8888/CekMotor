@@ -9,7 +9,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const q = new URLSearchParams(location.search);
 const view = q.get('view') || 'threequarter';
-const xray = q.get('xray');            // tag yang disorot
+const xray = q.get('xray');
+// xray dengan banyak tag dipisah titik koma: xray=cvt_belt;cvt_roller            // tag yang disorot
 const W = +(q.get('w') || 900), H = +(q.get('h') || 700);
 
 const base = '../../CekMotor/Resources/Models/';
@@ -69,9 +70,10 @@ for (const p of manifest.parts) {
   for (let i = 0; i < p.indexCount; i++) ii[i] = idx[p.indexOffset + i] ;
   g.setIndex(new THREE.BufferAttribute(ii, 1));
   let m = mats[p.material];
-  if (xray) m = (p.tag === xray) ? glow : ghost;
+  if (xray) m = (xray.split(';').includes(p.tag)) ? glow : ((q.get('reveal') && p.name.startsWith(q.get('reveal'))) ? mats[p.material] : ghost);
   const mesh = new THREE.Mesh(g, m);
-  if (xray && p.tag !== xray) mesh.renderOrder = 2;
+  if (xray && !xray.split(';').includes(p.tag)) mesh.renderOrder = 2;
+  if (q.get('open') && p.cover === q.get('open')) mesh.position.set(0.02, 0.22, -0.20);
   root.add(mesh);
 }
 scene.add(root);

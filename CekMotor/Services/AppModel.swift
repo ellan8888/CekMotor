@@ -29,6 +29,7 @@ final class AppModel {
         self.store = store
         do {
             garage = try store.loadGarage()
+            if garage.refreshCatalogPartTags() { try? store.saveGarage(garage) }
         } catch {
             garage = Garage()
             loadError = error.localizedDescription

@@ -555,6 +555,13 @@ function hull2(c1, r1, c2, r2, n = 48) {
   }
   return pts;
 }
+/** Juring cincin di bidang XY (untuk sepatu kopling), diekstrusi z0..z1. */
+function sector2(cx, cy, r0, r1, a0, a1, z0, z1, n = 10) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) { const a = rad(a0 + (a1 - a0) * i / n); pts.push([cx + r1 * Math.cos(a), cy + r1 * Math.sin(a)]); }
+  for (let i = 0; i <= n; i++) { const a = rad(a1 - (a1 - a0) * i / n); pts.push([cx + r0 * Math.cos(a), cy + r0 * Math.sin(a)]); }
+  return extrude(pts, z0, z1, { bevel: 0.002, smoothIt: false });
+}
 const cvtFront = [-0.02, 0.27], cvtRear = [RX, RR];
 add('cvt_cover', 'engineCase', extrude(hull2(cvtFront, 0.125, cvtRear, 0.085), -0.165, -0.095, { bevel: 0.022, smoothIt: false }), 'cvt');
 add('cvt_cover_trim', 'chrome', extrude(hull2([-0.06, 0.29], 0.07, [-0.42, 0.29], 0.04), -0.172, -0.160, { bevel: 0.004, smoothIt: false }), 'cvt');
@@ -654,7 +661,7 @@ for (const side of [1, -1]) {
 // =====================================================================
 // EKSPOR
 // =====================================================================
-export { parts };
+export { parts, extrude, latheZ, cyl, tube, rbox, hull2, smooth, sector2 as ringSector, mirrorZ };
 
 // Ditulis hanya kalau file ini dijalankan langsung (bukan di-import oleh import.mjs).
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

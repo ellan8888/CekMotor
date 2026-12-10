@@ -35,6 +35,7 @@ export function writeModel(parts, outDir, name, title) {
     triangles += idx.length / 3;
     const entry = { name: p.name, material: p.material, tag: p.tag ?? null, vertexOffset: vOffset, vertexCount: pos.length / 3, indexOffset: iOffset, indexCount: idx.length };
     if (p.internal) entry.internal = true;
+    if (p.cover) entry.cover = p.cover;
     manifestParts.push(entry);
   }
   const floatBuf = Buffer.from(new Float32Array(floats).buffer);

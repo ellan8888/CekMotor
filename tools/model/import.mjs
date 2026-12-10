@@ -8,7 +8,7 @@ import { NodeIO } from '@gltf-transform/core';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeModel } from './writer.mjs';
-import { parts as procedural } from './build.mjs';
+import { parts as procedural, latheZ, cyl, extrude, hull2, ringSector, rbox } from './build.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(here, '../../CekMotor/Resources/Models');
@@ -47,9 +47,9 @@ const MAP = {
   'Mesh_0018.rip': ['caliper', 'brake_front'],
   'Mesh_0067.rip': ['disc', 'brake_rear'],
   'Mesh_0028.rip': ['trimBlack', 'brake_fluid'], // rumah saklar + master rem di setang
-  'Mesh_0078.rip': ['engineCase', 'cvt'],
-  'Mesh_0095.rip': ['engineCase', 'cvt'],
-  'Mesh_0096.rip': ['engineCase', 'final_gear'],
+  'Mesh_0078.rip': ['engineCase'],                 // rumah CVT bagian dalam / dudukan
+  'Mesh_0095.rip': ['engineCase', 'cvt', 'cvt'],   // cover CVT (bisa dibuka di X-ray)
+  'Mesh_0096.rip': ['engineCase', 'cvt', 'cvt'],   // cover CVT bagian belakang
   'Mesh_0082.rip': ['engineMetal'],
   'Mesh_0094.rip': ['metal'],
   'Mesh_0098.rip': ['muffler'],
@@ -63,6 +63,45 @@ const MAP = {
 // Bagian prosedural yang dipakai sebagai komponen dalam.
 const INTERNAL_PREFIX = ['crankcase', 'oil_', 'cylinder', 'head_cover', 'spark_plug', 'ignition_wire', 'intake_', 'throttle_body',
   'air_box', 'radiator', 'coolant_', 'battery'];
+
+// Isi CVT (di balik cover, sisi kiri). Posisi diukur dari cover CVT model unduhan:
+// puli depan dekat mesin, puli belakang di as roda belakang.
+function cvtInternals() {
+  const out = [];
+  const F = [-0.375, 0.30];   // puli depan (variator) + roller
+  const R = [-0.68, 0.2415];  // puli belakang + kopling ganda
+  const zIn = -0.13, zOut = -0.215;
+  const add = (name, material, geometry, tag) => out.push({ name, material, geometry, tag, internal: true });
+
+  // Variator: dua piringan kerucut
+  add('cvt_in_drive_face', 'metal', latheZ([[0.012, zIn], [0.072, zIn - 0.006], [0.074, zIn - 0.014], [0.02, zIn - 0.03]], F[0], F[1], 48));
+  add('cvt_in_drive_movable', 'metal', latheZ([[0.02, zOut + 0.04], [0.074, zOut + 0.026], [0.072, zOut + 0.018], [0.03, zOut + 0.008], [0.012, zOut + 0.006]], F[0], F[1], 48));
+  add('cvt_in_ramp_plate', 'engineMetal', latheZ([[0.012, zOut + 0.004], [0.058, zOut + 0.004], [0.058, zOut - 0.002], [0.012, zOut - 0.002]], F[0], F[1], 40));
+  // 6 roller di variator
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const cx = F[0] + 0.045 * Math.cos(a), cy = F[1] + 0.045 * Math.sin(a);
+    add(`cvt_in_roller_${i}`, 'roller', cyl([cx, cy, zOut + 0.01], [cx, cy, zOut + 0.03], 0.0095, { segs: 16 }), 'cvt_roller');
+  }
+  // Puli belakang (driven) + rumah kopling
+  add('cvt_in_driven_face', 'metal', latheZ([[0.015, zIn], [0.062, zIn - 0.006], [0.064, zIn - 0.014], [0.022, zIn - 0.028]], R[0], R[1], 48));
+  add('cvt_in_clutch_bell', 'engineMetal', latheZ([[0.01, zOut - 0.004], [0.068, zOut - 0.004], [0.07, zOut + 0.004], [0.07, zOut + 0.03], [0.064, zOut + 0.03], [0.064, zOut + 0.002], [0.01, zOut + 0.002]], R[0], R[1], 56));
+  // 3 sepatu kampas kopling ganda di dalam rumah kopling
+  for (let i = 0; i < 3; i++) {
+    const a0 = i * 120 + 8, a1 = a0 + 100;
+    add(`cvt_in_clutch_shoe_${i}`, 'clutchPad', ringSector(R[0], R[1], 0.046, 0.061, a0, a1, zOut + 0.006, zOut + 0.026), 'cvt_clutch');
+  }
+  // V-belt: pita yang melingkari kedua puli
+  const outer = hull2(F, 0.062, R, 0.056, 32);
+  const inner = hull2(F, 0.046, R, 0.040, 32).reverse();
+  const band = extrude([...outer, ...inner], -0.18, -0.162, { bevel: 0.002, smoothIt: false });
+  add('cvt_in_vbelt', 'rubberBelt', band, 'cvt_belt');
+  // Filter udara CVT kecil di depan cover
+  add('cvt_in_filter', 'trimBlack', rbox(-0.30, 0.40, -0.17, 0.08, 0.05, 0.04, 0.008), 'cvt');
+  // Gardan (final gear) di balik puli belakang
+  add('cvt_in_final_gear', 'engineMetal', latheZ([[0.0, -0.11], [0.05, -0.11], [0.058, -0.1], [0.058, -0.075], [0.035, -0.07]], R[0], R[1], 40), 'final_gear');
+  return out;
+}
 
 const io = new NodeIO();
 const doc = await io.read(src);
@@ -118,15 +157,16 @@ console.log(`skala ${scale.toFixed(4)}, pitch ${(pitch * 180 / Math.PI).toFixed(
 // 3) Susun bagian akhir.
 const parts = [];
 for (const it of items) {
-  const [material, tag] = MAP[it.name] ?? ['trimBlack'];
+  const [material, tag, cover] = MAP[it.name] ?? ['trimBlack'];
   // Matriks sumbu tadi mencerminkan model → balik urutan segitiga supaya sisi luar tetap di luar.
   const g = it.geometry.index ? it.geometry.toNonIndexed() : it.geometry;
   const a = g.attributes.position.array;
   for (let i = 0; i < a.length; i += 9) {
     for (let k = 0; k < 3; k++) { const t = a[i + 3 + k]; a[i + 3 + k] = a[i + 6 + k]; a[i + 6 + k] = t; }
   }
-  parts.push({ name: `ext_${it.name}_${it.prim}`.replace(/[^A-Za-z0-9_]/g, '_'), material, tag, geometry: g, crease: 50 });
+  parts.push({ name: `ext_${it.name}_${it.prim}`.replace(/[^A-Za-z0-9_]/g, '_'), material, tag, cover, geometry: g, crease: 50 });
 }
+parts.push(...cvtInternals());
 for (const p of procedural) {
   if (!INTERNAL_PREFIX.some((pre) => p.name.startsWith(pre))) continue;
   parts.push({ ...p, internal: true });

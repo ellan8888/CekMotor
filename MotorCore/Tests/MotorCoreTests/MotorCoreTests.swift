@@ -146,6 +146,16 @@ final class GarageTests: XCTestCase {
         XCTAssertEqual(snap.pendingTrips?.count, 0)
     }
 
+    func testRefreshCatalogTags() {
+        var g = Garage()
+        g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#A8232B", odometerKm: 1_000))
+        let i = g.vehicles[0].components.firstIndex { $0.key == "v_belt" }!
+        g.vehicles[0].components[i].partTags = [PartTag.cvt] // data versi lama
+        XCTAssertTrue(g.refreshCatalogPartTags())
+        XCTAssertEqual(g.vehicles[0].components[i].partTags, [PartTag.cvtBelt])
+        XCTAssertFalse(g.refreshCatalogPartTags())
+    }
+
     func testDecisionQueue() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

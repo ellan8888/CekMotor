@@ -14,6 +14,8 @@ struct ModelManifest: Decodable {
         var indexCount: Int
         /// Komponen dalam (mesin, aki, dll.): hanya tampil di mode X-ray.
         var `internal`: Bool?
+        /// Nama kelompok cover (mis. "cvt"): bagian ini bergeser terbuka saat isinya dipilih.
+        var cover: String?
     }
     struct Bounds: Decodable { var min: [Float]; var max: [Float] }
 
@@ -47,18 +49,25 @@ final class LoadedMotorModel {
     let partNodes: [SCNNode]
     let tagByNodeName: [String: String]
     let internalNodeNames: Set<String>
+    /// Node cover per kelompok (mis. "cvt" → cover CVT).
+    let coverNodes: [String: [SCNNode]]
+    /// Isi di balik cover per kelompok (nama bagian berawalan "<kelompok>_in_").
+    let coverContents: [String: Set<String>]
     /// Material asli per bagian (untuk dikembalikan setelah mode X-ray).
     let originalMaterials: [String: SCNMaterial]
     let materialsByName: [String: SCNMaterial]
     let bounds: (min: SCNVector3, max: SCNVector3)
 
     init(root: SCNNode, partNodes: [SCNNode], tagByNodeName: [String: String], internalNodeNames: Set<String>,
+         coverNodes: [String: [SCNNode]], coverContents: [String: Set<String>],
          originalMaterials: [String: SCNMaterial], materialsByName: [String: SCNMaterial],
          bounds: (min: SCNVector3, max: SCNVector3)) {
         self.root = root
         self.partNodes = partNodes
         self.tagByNodeName = tagByNodeName
         self.internalNodeNames = internalNodeNames
+        self.coverNodes = coverNodes
+        self.coverContents = coverContents
         self.originalMaterials = originalMaterials
         self.materialsByName = materialsByName
         self.bounds = bounds
@@ -95,6 +104,7 @@ enum MotorModelLoader {
         var tags: [String: String] = [:]
         var originals: [String: SCNMaterial] = [:]
         var internals = Set<String>()
+        var covers: [String: [SCNNode]] = [:]
         let stride = manifest.vertexStride * MemoryLayout<Float>.size
 
         for part in manifest.parts {
@@ -123,6 +133,7 @@ enum MotorModelLoader {
                 internals.insert(part.name)
                 node.isHidden = true
             }
+            if let group = part.cover { covers[group, default: []].append(node) }
             originals[part.name] = material
             root.addChildNode(node)
             nodes.append(node)
@@ -130,7 +141,12 @@ enum MotorModelLoader {
 
         let b = manifest.bounds
         let bounds = (SCNVector3(b.min[0], b.min[1], b.min[2]), SCNVector3(b.max[0], b.max[1], b.max[2]))
+        var contents: [String: Set<String>] = [:]
+        for group in covers.keys {
+            contents[group] = Set(manifest.parts.map(\.name).filter { $0.hasPrefix("\(group)_in_") })
+        }
         return LoadedMotorModel(root: root, partNodes: nodes, tagByNodeName: tags, internalNodeNames: internals,
+                                coverNodes: covers, coverContents: contents,
                                 originalMaterials: originals, materialsByName: materials, bounds: bounds)
     }
 

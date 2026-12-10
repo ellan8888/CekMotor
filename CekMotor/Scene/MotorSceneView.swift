@@ -293,6 +293,12 @@ struct MotorSceneView: UIViewRepresentable {
             lastState = state
             guard let model else { return }
 
+            // Cover yang perlu dibuka supaya bagian di dalamnya terlihat (mis. cover CVT untuk V-belt).
+            let openCover = state.focusedTag.flatMap { tag in
+                Self.coverOpeners.first(where: { $0.value.contains(tag) })?.key
+            }
+            let revealed = openCover.flatMap { model.coverContents[$0] } ?? []
+
             // Tembus pandang memakai opacity node (lebih andal daripada transparency material di SceneKit):
             // bagian lain jadi "hantu" pucat, bagian yang disorot tetap padat dan bercahaya.
             SCNTransaction.begin()
@@ -307,6 +313,12 @@ struct MotorSceneView: UIViewRepresentable {
                     node.opacity = 1
                     node.renderingOrder = 20
                     node.castsShadow = true
+                } else if state.xray, revealed.contains(name), let original = model.originalMaterials[name] {
+                    // Isi di balik cover yang sedang dibuka tampil padat dengan warna aslinya.
+                    node.geometry?.firstMaterial = original
+                    node.opacity = 1
+                    node.renderingOrder = 15
+                    node.castsShadow = true
                 } else if state.xray {
                     node.geometry?.firstMaterial = ghostMaterial
                     node.opacity = 0.16
@@ -320,6 +332,7 @@ struct MotorSceneView: UIViewRepresentable {
                 }
             }
             SCNTransaction.commit()
+            animateCovers(open: openCover, animated: animated)
 
             // Denyut pada komponen yang dipilih
             for m in highlightMaterials.values { m.emission.intensity = 0.7 }
@@ -367,6 +380,37 @@ struct MotorSceneView: UIViewRepresentable {
             SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             updateCamera()
             SCNTransaction.commit()
+        }
+
+        // MARK: Cover yang bisa dibuka
+
+        /// Tag isi → cover yang harus dibuka.
+        private static let coverOpeners: [String: Set<String>] = [
+            "cvt": [PartTag.cvtBelt, PartTag.cvtRoller, PartTag.cvtClutch],
+        ]
+        /// Arah cover bergeser saat dibuka (koordinat model: naik dan menjauh ke kiri motor).
+        private static let coverOffsets: [String: SCNVector3] = [
+            "cvt": SCNVector3(0.02, 0.22, -0.20),
+        ]
+        private var openedCover: String?
+
+        private func animateCovers(open: String?, animated: Bool) {
+            guard let model, open != openedCover else { return }
+            let closing = openedCover
+            openedCover = open
+            func move(_ group: String, to offset: SCNVector3, delay: TimeInterval) {
+                for node in model.coverNodes[group] ?? [] {
+                    node.removeAction(forKey: "cover")
+                    let action = SCNAction.sequence([
+                        .wait(duration: animated ? delay : 0),
+                        .move(to: offset, duration: animated ? 0.65 : 0),
+                    ])
+                    action.timingMode = .easeInEaseOut
+                    node.runAction(action, forKey: "cover")
+                }
+            }
+            if let closing { move(closing, to: SCNVector3Zero, delay: 0) }
+            if let open { move(open, to: Self.coverOffsets[open] ?? SCNVector3Zero, delay: 0.35) }
         }
 
         // MARK: Kamera & gestur

@@ -189,6 +189,21 @@
       "metalness": 0.1,
       "roughness": 0.08,
       "opacity": 0.9
+    },
+    "roller": {
+      "color": "#C9A86A",
+      "metalness": 0.2,
+      "roughness": 0.4
+    },
+    "clutchPad": {
+      "color": "#8A6A4F",
+      "metalness": 0.1,
+      "roughness": 0.8
+    },
+    "rubberBelt": {
+      "color": "#26272A",
+      "metalness": 0.0,
+      "roughness": 0.85
     }
   }
 }
