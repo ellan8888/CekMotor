@@ -3,6 +3,7 @@ import MotorCore
 
 @main
 struct CekMotorApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
     @State private var recorder = TripRecorder()
     @State private var router = Router()
@@ -22,6 +23,7 @@ struct CekMotorApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                model.applyPendingDecisions()
                 model.refreshWidgets()
                 Task { await AutoBackup.runIfDue(model: model) }
             case .background:
@@ -35,13 +37,27 @@ struct CekMotorApp: App {
     private func wire() {
         guard recorder.onFinish == nil else { return }
         recorder.vehicleProvider = { [model] in model.vehicle }
+        Router.shared = router
+        NotificationManager.shared.model = model
         recorder.onFinish = { [model] trip, points in
             try? model.store.saveTripPoints(points, for: trip.id)
             let add = Preferences.defaults.bool(forKey: Preferences.Key.tripsAddToOdometer)
-            model.mutate { $0.addTrip(trip, addToOdometer: add) }
+            let ask = trip.origin == .automatic && Preferences.defaults.bool(forKey: Preferences.Key.confirmAutoTrips)
+            if ask {
+                model.mutate { $0.addPendingTrip(trip) }
+            } else {
+                model.mutate { $0.addTrip(trip, addToOdometer: add) }
+            }
             model.saveNow()
-            Task { await TripNamer.nameIfPossible(trip: trip, points: points, model: model) }
+            Task {
+                await TripNamer.nameIfPossible(trip: trip, points: points, model: model)
+                if ask, let named = model.garage.trips.first(where: { $0.id == trip.id }), named.isPending {
+                    NotificationManager.shared.notifyPending(named, vehicleName: model.vehicle?.vehicle.name ?? "motor")
+                    model.refreshWidgets()
+                }
+            }
         }
+        model.applyPendingDecisions()
         recorder.liveActivity.endAll()
         recorder.start()
     }
@@ -55,6 +71,9 @@ struct CekMotorApp: App {
             if recorder.isRecording { recorder.stopManual() } else { recorder.startManual() }
         case "komponen":
             router.tab = .vehicle
+        case "konfirmasi":
+            model.applyPendingDecisions()
+            router.tab = .trips
         default:
             break
         }
@@ -65,5 +84,6 @@ struct CekMotorApp: App {
 @Observable
 final class Router {
     enum Tab: Hashable { case vehicle, trips, history, settings }
+    static weak var shared: Router?
     var tab: Tab = DemoMode.tab ?? .vehicle
 }

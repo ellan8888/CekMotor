@@ -112,6 +112,7 @@ final class TripRecorder: NSObject {
         guard !isRecording else { return }
         if autoEnabled {
             requestPermissionIfNeeded(always: true)
+            NotificationManager.shared.requestPermissionIfNeeded()
             guard CLLocationManager.significantLocationChangeMonitoringAvailable() else { return }
             manager.startMonitoringSignificantLocationChanges()
             if let loc = manager.location { setParkingRegion(at: loc) }

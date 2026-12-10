@@ -107,7 +107,7 @@ struct ServiceFormView: View {
             Image(systemName: action == nil ? "circle" : "checkmark.circle.fill")
                 .font(.title3)
                 .foregroundStyle(action == nil ? Theme.textSecondary : Theme.accent)
-            Image(systemName: c.icon).frame(width: 24).foregroundStyle(.white.opacity(0.8))
+            ComponentGlyph(key: c.key, color: .white.opacity(0.85), fallbackSymbol: c.icon).frame(width: 24, height: 24)
             Text(c.name)
             Spacer()
             if let action {
@@ -267,7 +267,7 @@ struct StatsView: View {
     var record: VehicleRecord
 
     var body: some View {
-        let trips = model.garage.trips.filter { $0.vehicleID == record.id }
+        let trips = model.garage.trips.filter { $0.vehicleID == record.id && $0.countsAsRide }
         let cal = Calendar.current
         let monthTrips = trips.filter { cal.isDate($0.startedAt, equalTo: Date(), toGranularity: .month) }
         let monthKm = monthTrips.reduce(0) { $0 + $1.distanceKm }

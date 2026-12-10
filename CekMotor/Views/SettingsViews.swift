@@ -7,6 +7,8 @@ struct SettingsView: View {
     @Environment(TripRecorder.self) private var recorder
     @AppStorage(Preferences.Key.tripsAddToOdometer) private var tripsAddToOdometer = true
     @AppStorage(Preferences.Key.liveActivityEnabled) private var liveActivityEnabled = true
+    @AppStorage(Preferences.Key.confirmAutoTrips) private var confirmAutoTrips = true
+    @AppStorage(Preferences.Key.autoConfirmAfterDays) private var autoConfirmAfterDays = 3
     @State private var editVehicle = false
     @State private var addComponent = false
     @State private var showAutoTrack = false
@@ -48,6 +50,24 @@ struct SettingsView: View {
                     Text("Perjalanan")
                 } footer: {
                     Text("Matikan \"menambah odometer\" kalau kamu lebih suka mengisi odometer manual dari speedometer.")
+                }
+
+                Section {
+                    Toggle(isOn: $confirmAutoTrips) { Label("Tanya \"Tadi naik motor ini?\"", systemImage: "questionmark.bubble") }
+                    if confirmAutoTrips {
+                        Picker(selection: $autoConfirmAfterDays) {
+                            Text("Anggap Ya setelah 1 hari").tag(1)
+                            Text("Anggap Ya setelah 3 hari").tag(3)
+                            Text("Anggap Ya setelah 7 hari").tag(7)
+                            Text("Biarkan menunggu").tag(0)
+                        } label: {
+                            Label("Kalau tidak dijawab", systemImage: "clock.badge.questionmark")
+                        }
+                    }
+                } header: {
+                    Text("Konfirmasi Lacak Otomatis")
+                } footer: {
+                    Text("Perjalanan otomatis baru menambah odometer setelah kamu jawab Ya, lewat widget, notifikasi (tekan lama), atau tab Perjalanan. Berguna kalau kamu kadang naik mobil atau dibonceng.")
                 }
 
                 Section("Data") {

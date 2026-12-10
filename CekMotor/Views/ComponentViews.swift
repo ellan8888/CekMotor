@@ -57,7 +57,7 @@ struct ComponentCard: View {
         let status = estimate?.status ?? .noData
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
-                ComponentIcon(symbol: component.icon, status: status, size: 42)
+                ComponentIcon(symbol: component.icon, status: status, size: 42, key: component.key)
                 Spacer()
                 if component.isImportant {
                     Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow.opacity(0.8))
@@ -97,7 +97,7 @@ struct ComponentDetailView: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         HStack(spacing: 18) {
-                            LifeRing(fraction: e.lifeFraction, status: e.status, icon: c.icon)
+                            LifeRing(fraction: e.lifeFraction, status: e.status, icon: c.icon, key: c.key)
                                 .frame(width: 140, height: 140)
                             VStack(alignment: .leading, spacing: 10) {
                                 StatusPill(status: e.status)

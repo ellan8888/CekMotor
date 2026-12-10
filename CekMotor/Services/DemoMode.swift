@@ -99,7 +99,8 @@ enum DemoMode {
             let trip = TripSummary(vehicleID: vid, startedAt: stats.startedAt ?? start, endedAt: stats.endedAt ?? start,
                                    distanceKm: stats.distanceKm, movingSeconds: stats.movingSeconds,
                                    maxSpeedKmh: stats.maxSpeedKmh, origin: i == 1 ? .automatic : .manual,
-                                   addedToOdometer: true, title: r.0)
+                                   addedToOdometer: i != 1, title: r.0,
+                                   confirmation: i == 1 ? .pending : nil)
             try? store.saveTripPoints(pts, for: trip.id)
             g.trips.append(trip)
         }

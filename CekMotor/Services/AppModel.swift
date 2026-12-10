@@ -95,13 +95,54 @@ final class AppModel {
 
     func refreshWidgets() {
         guard let record = garage.selectedVehicle else { return }
-        let snapshot = WidgetSnapshot.make(from: record, settings: settings)
+        let snapshot = WidgetSnapshot.make(from: record, pendingTrips: garage.trips, settings: settings)
         if let data = try? CoderFactory.encoder().encode(snapshot) {
             try? data.write(to: AppGroup.widgetSnapshotURL, options: .atomic)
         }
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
+    }
+
+    // MARK: Konfirmasi perjalanan otomatis
+
+    /// Terapkan jawaban dari widget/notifikasi, lalu jawab otomatis perjalanan yang terlalu lama menunggu (kalau diatur).
+    func applyPendingDecisions(now: Date = Date()) {
+        let decisions = TripDecisionQueue.drain(directory: AppGroup.dataDirectory)
+        let addToOdo = Preferences.defaults.bool(forKey: Preferences.Key.tripsAddToOdometer)
+        var resolved: [UUID] = []
+        var changed = false
+        for d in decisions.sorted(by: { $0.decidedAt < $1.decidedAt }) {
+            if garage.resolveTrip(d.tripID, confirmed: d.confirmed, addToOdometer: addToOdo) {
+                resolved.append(d.tripID)
+                changed = true
+            }
+        }
+        let days = Preferences.defaults.integer(forKey: Preferences.Key.autoConfirmAfterDays)
+        if days > 0 {
+            for t in garage.pendingTrips() where now.timeIntervalSince(t.endedAt) > Double(days) * 86_400 {
+                if garage.resolveTrip(t.id, confirmed: true, addToOdometer: addToOdo) {
+                    resolved.append(t.id)
+                    changed = true
+                }
+            }
+        }
+        if !resolved.isEmpty { NotificationManager.shared.clear(tripIDs: resolved) }
+        if changed { saveNow() } else if !decisions.isEmpty { refreshWidgets() }
+    }
+
+    /// Jawab dari dalam aplikasi (kartu di tab Perjalanan).
+    func answer(trip id: UUID, confirmed: Bool) {
+        let addToOdo = Preferences.defaults.bool(forKey: Preferences.Key.tripsAddToOdometer)
+        mutate { g in
+            if g.trips.first(where: { $0.id == id })?.isPending == true {
+                g.resolveTrip(id, confirmed: confirmed, addToOdometer: addToOdo)
+            } else {
+                g.changeTripConfirmation(id, to: confirmed, addToOdometer: addToOdo)
+            }
+        }
+        NotificationManager.shared.clear(tripIDs: [id])
+        saveNow()
     }
 
     // MARK: Cadangan
@@ -133,6 +174,8 @@ enum Preferences {
             Key.tripsAddToOdometer: true,
             Key.autoTrackEnabled: false,
             Key.liveActivityEnabled: true,
+            Key.confirmAutoTrips: true,
+            Key.autoConfirmAfterDays: 3,
         ])
     }
 
@@ -140,6 +183,8 @@ enum Preferences {
         static let tripsAddToOdometer = "tripsAddToOdometer"
         static let autoTrackEnabled = "autoTrackEnabled"
         static let liveActivityEnabled = "liveActivityEnabled"
+        static let confirmAutoTrips = "confirmAutoTrips"
+        static let autoConfirmAfterDays = "autoConfirmAfterDays"
         static let backupCode = "backupCode"
         static let lastBackupAt = "lastBackupAt"
         static let lastAutoBackupAttempt = "lastAutoBackupAttempt"

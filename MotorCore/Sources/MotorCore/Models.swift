@@ -199,6 +199,13 @@ public struct TrackPoint: Codable, Hashable, Sendable {
 
 public enum TripOrigin: String, Codable, Sendable { case manual, automatic }
 
+/// Status konfirmasi perjalanan otomatis ("Tadi naik NMAX?").
+public enum TripConfirmation: String, Codable, Sendable {
+    case pending    // menunggu jawaban
+    case confirmed  // ya, naik kendaraan ini
+    case rejected   // bukan (naik mobil, dibonceng, dll.)
+}
+
 /// Ringkasan perjalanan. Titik GPS disimpan terpisah (lihat `TripStore`).
 public struct TripSummary: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
@@ -212,10 +219,13 @@ public struct TripSummary: Codable, Identifiable, Hashable, Sendable {
     /// Apakah jarak perjalanan ini sudah ditambahkan ke odometer.
     public var addedToOdometer: Bool
     public var title: String
+    /// Nil = data lama (dianggap sudah dikonfirmasi).
+    public var confirmation: TripConfirmation?
 
     public init(id: UUID = UUID(), vehicleID: UUID, startedAt: Date, endedAt: Date,
                 distanceKm: Double, movingSeconds: Double, maxSpeedKmh: Double,
-                origin: TripOrigin, addedToOdometer: Bool, title: String = "") {
+                origin: TripOrigin, addedToOdometer: Bool, title: String = "",
+                confirmation: TripConfirmation? = nil) {
         self.id = id
         self.vehicleID = vehicleID
         self.startedAt = startedAt
@@ -226,7 +236,12 @@ public struct TripSummary: Codable, Identifiable, Hashable, Sendable {
         self.origin = origin
         self.addedToOdometer = addedToOdometer
         self.title = title
+        self.confirmation = confirmation
     }
+
+    public var isPending: Bool { confirmation == .pending }
+    /// Perjalanan yang dihitung sebagai pemakaian kendaraan (bukan yang ditolak/menunggu).
+    public var countsAsRide: Bool { confirmation == nil || confirmation == .confirmed }
 
     public var durationSeconds: Double { endedAt.timeIntervalSince(startedAt) }
 

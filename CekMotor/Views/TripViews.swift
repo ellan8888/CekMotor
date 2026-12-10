@@ -18,6 +18,7 @@ struct TripsView: View {
                         Chip(title: "Lacak Otomatis", active: recorder.autoEnabled) { showAutoInfo = true }
                         Spacer()
                     }
+                    PendingTripsCard()
                     if let message = recorder.lastMessage {
                         Label(message, systemImage: "info.circle")
                             .font(.footnote)
@@ -57,7 +58,7 @@ struct TripsView: View {
                     HStack {
                         Text(dayTitle(day)).font(.headline)
                         Spacer()
-                        Text(Fmt.tripDistance(list.reduce(0) { $0 + $1.distanceKm }))
+                        Text(Fmt.tripDistance(list.filter(\.countsAsRide).reduce(0) { $0 + $1.distanceKm }))
                             .font(.subheadline).foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.top, 6)
@@ -155,6 +156,13 @@ struct TripRow: View {
                 Text(trip.title.isEmpty ? "Perjalanan" : trip.title).font(.headline).lineLimit(1)
                 Text("\(Fmt.time(trip.startedAt))–\(Fmt.time(trip.endedAt)) · \(Fmt.duration(trip.durationSeconds))")
                     .font(.caption).foregroundStyle(Theme.textSecondary)
+                if trip.confirmation == .pending {
+                    Label("Menunggu konfirmasi", systemImage: "questionmark.circle.fill")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Theme.color(for: .dueSoon))
+                } else if trip.confirmation == .rejected {
+                    Label("Bukan naik motor ini", systemImage: "xmark.circle")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
@@ -164,6 +172,60 @@ struct TripRow: View {
         }
         .padding(12)
         .card(radius: 18)
+        .opacity(trip.confirmation == .rejected ? 0.55 : 1)
+    }
+}
+
+/// Kartu "Tadi naik NMAX?" untuk perjalanan otomatis yang belum dijawab.
+struct PendingTripsCard: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let vehicle = model.vehicle
+        let pending = model.garage.pendingTrips(for: vehicle?.id)
+        if let first = pending.first, let vehicle {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("Tadi naik \(vehicle.vehicle.name)?", systemImage: "questionmark.bubble.fill")
+                        .font(.headline)
+                    Spacer()
+                    if pending.count > 1 {
+                        Text("+\(pending.count - 1) lagi").font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                NavigationLink(value: first) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(first.title.isEmpty ? "Perjalanan" : first.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text("\(Fmt.dateLong(first.startedAt)), \(Fmt.time(first.startedAt))").font(.caption).foregroundStyle(Theme.textSecondary)
+                        }
+                        Spacer()
+                        Text(Fmt.tripDistance(first.distanceKm)).font(.title3.weight(.bold)).monospacedDigit()
+                    }
+                    .foregroundStyle(.white)
+                }
+                HStack(spacing: 10) {
+                    Button {
+                        withAnimation { model.answer(trip: first.id, confirmed: false) }
+                    } label: {
+                        Text("Bukan").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.cardRaised))
+                    }
+                    Button {
+                        withAnimation { model.answer(trip: first.id, confirmed: true) }
+                    } label: {
+                        Text("Ya, tambah \(Fmt.tripDistance(first.distanceKm))").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 11)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: "#30D158")))
+                            .foregroundStyle(.black)
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white)
+            }
+            .padding(16)
+            .card(radius: 22, tint: Theme.color(for: .dueSoon))
+        }
     }
 }
 
@@ -218,6 +280,14 @@ struct TripDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { title = trip.title; editingTitle = true } label: { Label("Ganti nama", systemImage: "pencil") }
+                    if let current = model.garage.trips.first(where: { $0.id == trip.id }), current.confirmation != nil {
+                        if current.confirmation != .confirmed {
+                            Button { model.answer(trip: trip.id, confirmed: true) } label: { Label("Tandai naik motor ini", systemImage: "checkmark.circle") }
+                        }
+                        if current.confirmation != .rejected {
+                            Button { model.answer(trip: trip.id, confirmed: false) } label: { Label("Tandai bukan motor ini", systemImage: "xmark.circle") }
+                        }
+                    }
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Hapus", systemImage: "trash") }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -364,7 +434,7 @@ struct MonthlyDistanceChart: View {
         let cal = Calendar.current
         let months = (0..<6).compactMap { cal.date(byAdding: .month, value: -$0, to: Date()) }.reversed()
         let data: [(String, Double)] = months.map { m in
-            let km = trips.filter { cal.isDate($0.startedAt, equalTo: m, toGranularity: .month) }.reduce(0) { $0 + $1.distanceKm }
+            let km = trips.filter { $0.countsAsRide && cal.isDate($0.startedAt, equalTo: m, toGranularity: .month) }.reduce(0) { $0 + $1.distanceKm }
             let f = DateFormatter()
             f.locale = Fmt.locale
             f.dateFormat = "MMM"

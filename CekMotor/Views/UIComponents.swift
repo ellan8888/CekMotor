@@ -60,6 +60,7 @@ struct LifeRing: View {
     var fraction: Double?
     var status: ComponentStatus
     var icon: String
+    var key: String? = nil
 
     var body: some View {
         ZStack {
@@ -70,9 +71,14 @@ struct LifeRing: View {
                 .rotationEffect(.degrees(-90))
                 .shadow(color: Theme.color(for: status).opacity(0.5), radius: 8)
             VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(Theme.color(for: status))
+                if let key, ComponentGlyph.hasGlyph(for: key) {
+                    ComponentGlyph(key: key, color: Theme.color(for: status), fallbackSymbol: icon)
+                        .frame(width: 38, height: 38)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(Theme.color(for: status))
+                }
                 if let f = fraction {
                     Text("\(Int((max(0, f) * 100).rounded()))%")
                         .font(.system(size: 26, weight: .bold, design: .rounded))
@@ -90,14 +96,21 @@ struct ComponentIcon: View {
     var symbol: String
     var status: ComponentStatus
     var size: CGFloat = 44
+    /// Kunci komponen untuk ikon buatan CekMotor; kalau tidak ada, pakai SF Symbol.
+    var key: String? = nil
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
                 .fill(Theme.color(for: status).opacity(0.14))
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.45, weight: .semibold))
-                .foregroundStyle(Theme.color(for: status))
+            if let key, ComponentGlyph.hasGlyph(for: key) {
+                ComponentGlyph(key: key, color: Theme.color(for: status), fallbackSymbol: symbol)
+                    .frame(width: size * 0.66, height: size * 0.66)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.45, weight: .semibold))
+                    .foregroundStyle(Theme.color(for: status))
+            }
         }
         .frame(width: size, height: size)
     }

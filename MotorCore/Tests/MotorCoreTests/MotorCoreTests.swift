@@ -120,6 +120,44 @@ final class GarageTests: XCTestCase {
         XCTAssertTrue(g.trips.isEmpty)
     }
 
+    func testPendingTripConfirmation() {
+        var g = Garage()
+        let id = g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#A8232B", odometerKm: 1_000))
+        let a = TripSummary(vehicleID: id, startedAt: Date().addingTimeInterval(-900), endedAt: Date(),
+                            distanceKm: 10, movingSeconds: 800, maxSpeedKmh: 60, origin: .automatic, addedToOdometer: false)
+        let b = TripSummary(vehicleID: id, startedAt: Date().addingTimeInterval(-400), endedAt: Date(),
+                            distanceKm: 4, movingSeconds: 300, maxSpeedKmh: 40, origin: .automatic, addedToOdometer: false)
+        g.addPendingTrip(a)
+        g.addPendingTrip(b)
+        XCTAssertEqual(g.vehicles[0].vehicle.odometerKm, 1_000)
+        XCTAssertEqual(g.pendingTrips(for: id).map(\.id), [a.id, b.id])
+        XCTAssertTrue(g.resolveTrip(a.id, confirmed: true, addToOdometer: true))
+        XCTAssertFalse(g.resolveTrip(a.id, confirmed: true, addToOdometer: true)) // tidak dobel
+        g.resolveTrip(b.id, confirmed: false, addToOdometer: true)
+        XCTAssertEqual(g.vehicles[0].vehicle.odometerKm, 1_010, accuracy: 0.001)
+        XCTAssertTrue(g.pendingTrips().isEmpty)
+        // Ganti jawaban: a ternyata bukan → odometer dikurangi
+        g.changeTripConfirmation(a.id, to: false, addToOdometer: true)
+        XCTAssertEqual(g.vehicles[0].vehicle.odometerKm, 1_000, accuracy: 0.001)
+        g.changeTripConfirmation(b.id, to: true, addToOdometer: true)
+        XCTAssertEqual(g.vehicles[0].vehicle.odometerKm, 1_004, accuracy: 0.001)
+
+        let snap = WidgetSnapshot.make(from: g.vehicles[0], pendingTrips: g.trips)
+        XCTAssertEqual(snap.pendingTrips?.count, 0)
+    }
+
+    func testDecisionQueue() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let id = UUID()
+        TripDecisionQueue.append(TripDecision(tripID: id, confirmed: false), directory: dir)
+        TripDecisionQueue.append(TripDecision(tripID: id, confirmed: true), directory: dir) // jawaban terakhir menang
+        let list = TripDecisionQueue.drain(directory: dir)
+        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(list.first?.confirmed, true)
+        XCTAssertTrue(TripDecisionQueue.drain(directory: dir).isEmpty)
+    }
+
     func testCatalogTagsAreKnown() {
         for t in ComponentCatalog.templates(for: .nmaxOld) {
             XCTAssertFalse(t.partTags.isEmpty, t.key)

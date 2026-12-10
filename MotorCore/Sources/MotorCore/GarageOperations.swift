@@ -143,6 +143,55 @@ public extension Garage {
         touch()
     }
 
+    /// Perjalanan otomatis yang menunggu konfirmasi: tersimpan, tapi belum menambah odometer.
+    mutating func addPendingTrip(_ trip: TripSummary) {
+        var t = trip
+        t.confirmation = .pending
+        t.addedToOdometer = false
+        trips.append(t)
+        trips.sort { $0.startedAt > $1.startedAt }
+        touch()
+    }
+
+    /// Jawab "Tadi naik kendaraan ini?". Mengembalikan true kalau ada yang berubah.
+    @discardableResult
+    mutating func resolveTrip(_ tripID: UUID, confirmed: Bool, addToOdometer: Bool) -> Bool {
+        guard let i = trips.firstIndex(where: { $0.id == tripID }), trips[i].confirmation == .pending else { return false }
+        if confirmed {
+            trips[i].confirmation = .confirmed
+            if addToOdometer && trips[i].distanceKm > 0 {
+                trips[i].addedToOdometer = true
+                addDistance(trips[i].distanceKm, to: trips[i].vehicleID, at: trips[i].endedAt)
+            }
+        } else {
+            trips[i].confirmation = .rejected
+        }
+        touch()
+        return true
+    }
+
+    /// Ubah jawaban yang sudah diberikan (mis. salah pencet).
+    mutating func changeTripConfirmation(_ tripID: UUID, to confirmed: Bool, addToOdometer: Bool) {
+        guard let i = trips.firstIndex(where: { $0.id == tripID }) else { return }
+        let trip = trips[i]
+        if confirmed, trip.confirmation == .rejected {
+            trips[i].confirmation = .pending
+            resolveTrip(tripID, confirmed: true, addToOdometer: addToOdometer)
+        } else if !confirmed, trip.confirmation != .rejected {
+            if trip.addedToOdometer, let vi = index(of: trip.vehicleID) {
+                setOdometer(max(0, vehicles[vi].vehicle.odometerKm - trip.distanceKm), for: trip.vehicleID)
+            }
+            trips[i].addedToOdometer = false
+            trips[i].confirmation = .rejected
+            touch()
+        }
+    }
+
+    func pendingTrips(for vehicleID: UUID? = nil) -> [TripSummary] {
+        trips.filter { $0.isPending && (vehicleID == nil || $0.vehicleID == vehicleID) }
+             .sorted { $0.startedAt < $1.startedAt }
+    }
+
     /// Hapus perjalanan. Kalau jaraknya pernah ditambahkan ke odometer, bisa dikurangi lagi.
     mutating func removeTrip(_ tripID: UUID, subtractFromOdometer: Bool) {
         guard let trip = trips.first(where: { $0.id == tripID }) else { return }
