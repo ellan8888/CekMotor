@@ -70,6 +70,7 @@ struct PartCallout: View {
                     HStack(spacing: 5) {
                         Circle().fill(color).frame(width: 7, height: 7)
                         Text(status.title).font(.caption2.weight(.semibold)).foregroundStyle(color)
+                            .lineLimit(1).minimumScaleFactor(0.8)
                     }
                 }
                 Spacer(minLength: 0)
