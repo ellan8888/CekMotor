@@ -1,0 +1,220 @@
+import XCTest
+@testable import MotorCore
+
+final class EstimatorTests: XCTestCase {
+    let day: TimeInterval = 86_400
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func makeVehicle(odo: Double = 70_000, dailyKm: Double? = 25) -> Vehicle {
+        Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#C8102E", odometerKm: odo, manualDailyKm: dailyKm,
+                createdAt: now.addingTimeInterval(-100 * day))
+    }
+
+    func oil(lastOdo: Double?, lastDate: Date?) -> TrackedComponent {
+        var c = ComponentCatalog.template(forKey: "oli_mesin", model: .nmaxOld)!.makeComponent()
+        c.lastServiceOdometerKm = lastOdo
+        c.lastServiceDate = lastDate
+        return c
+    }
+
+    func testNoDataStatus() {
+        let e = MaintenanceEstimator.estimate(oil(lastOdo: nil, lastDate: nil), vehicle: makeVehicle(), now: now)
+        XCTAssertEqual(e.status, .noData)
+        XCTAssertTrue(e.status.needsAttention)
+    }
+
+    func testFreshServiceIsOK() {
+        let e = MaintenanceEstimator.estimate(oil(lastOdo: 69_900, lastDate: now.addingTimeInterval(-4 * day)),
+                                              vehicle: makeVehicle(dailyKm: 40), now: now)
+        XCTAssertEqual(e.status, .ok)
+        XCTAssertEqual(e.remainingKm!, 2_400, accuracy: 0.01)
+        XCTAssertEqual(e.dueOdometerKm!, 72_400, accuracy: 0.01)
+        XCTAssertEqual(e.limitingFactor, .distance) // 2.400 km / 40 = 60 hari, lebih cepat dari 3 bulan
+    }
+
+    func testTimeLimitWinsWhenRidingLittle() {
+        let v = makeVehicle(dailyKm: 5)
+        let e = MaintenanceEstimator.estimate(oil(lastOdo: 69_900, lastDate: now.addingTimeInterval(-4 * day)), vehicle: v, now: now)
+        XCTAssertEqual(e.limitingFactor, .time)
+        XCTAssertEqual(e.remainingDays!, 88, accuracy: 4)
+    }
+
+    func testDueSoonByKm() {
+        let e = MaintenanceEstimator.estimate(oil(lastOdo: 67_750, lastDate: now.addingTimeInterval(-20 * day)),
+                                              vehicle: makeVehicle(), now: now)
+        XCTAssertEqual(e.remainingKm!, 250, accuracy: 0.01)
+        XCTAssertEqual(e.status, .dueSoon)
+    }
+
+    func testOverdue() {
+        let e = MaintenanceEstimator.estimate(oil(lastOdo: 66_000, lastDate: now.addingTimeInterval(-40 * day)),
+                                              vehicle: makeVehicle(), now: now)
+        XCTAssertEqual(e.status, .overdue)
+        XCTAssertEqual(Fmt.estimateDetail(e), "Lewat 1.500 km")
+    }
+
+    func testOnlyDateKnownEstimatesOdometer() {
+        // Servis 40 hari lalu, 25 km/hari → odometer servis ≈ 69.000, sisa ≈ 1.500 km.
+        let e = MaintenanceEstimator.estimate(oil(lastOdo: nil, lastDate: now.addingTimeInterval(-40 * day)),
+                                              vehicle: makeVehicle(), now: now)
+        XCTAssertEqual(e.remainingKm!, 1_500, accuracy: 1)
+    }
+
+    func testBatteryTimeOnly() {
+        var aki = ComponentCatalog.template(forKey: "aki", model: .nmaxOld)!.makeComponent()
+        aki.lastServiceDate = now.addingTimeInterval(-700 * day)
+        let e = MaintenanceEstimator.estimate(aki, vehicle: makeVehicle(), now: now)
+        XCTAssertNil(e.remainingKm)
+        XCTAssertEqual(e.limitingFactor, .time)
+        XCTAssertEqual(e.status, .dueSoon) // sisa ±31 dari ±731 hari (< 12%)
+    }
+
+    func testDailyKmFromLog() {
+        var v = makeVehicle(odo: 70_000, dailyKm: nil)
+        v.odometerLog = [OdometerReading(date: now.addingTimeInterval(-30 * day), km: 69_100, source: .manual),
+                         OdometerReading(date: now, km: 70_000, source: .trip)]
+        XCTAssertEqual(MaintenanceEstimator.dailyKm(for: v, now: now), 30, accuracy: 0.01)
+    }
+
+    func testDailyKmFallback() {
+        let v = makeVehicle(dailyKm: nil)
+        XCTAssertEqual(MaintenanceEstimator.dailyKm(for: v, now: now), EstimatorSettings().fallbackDailyKm)
+    }
+}
+
+final class GarageTests: XCTestCase {
+    func testServiceResetsComponentAndBumpsOdometer() {
+        var g = Garage()
+        let id = g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#C8102E", odometerKm: 70_000))
+        let oil = g.vehicles[0].components.first { $0.key == "oli_mesin" }!
+        let rec = ServiceRecord(date: Date(), odometerKm: 70_120,
+                                items: [.init(componentID: oil.id, componentName: oil.name, action: .replaced)],
+                                costRupiah: 65_000)
+        g.addService(rec, to: id)
+        let updated = g.vehicles[0].components.first { $0.id == oil.id }!
+        XCTAssertEqual(updated.lastServiceOdometerKm, 70_120)
+        XCTAssertEqual(g.vehicles[0].vehicle.odometerKm, 70_120)
+
+        g.removeService(rec.id, from: id)
+        XCTAssertEqual(g.vehicles[0].services.count, 0)
+    }
+
+    func testInspectionDoesNotReset() {
+        var g = Garage()
+        let id = g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#C8102E", odometerKm: 70_000))
+        let pad = g.vehicles[0].components.first { $0.key == "kampas_rem_depan" }!
+        g.addService(ServiceRecord(date: Date(), odometerKm: 70_000,
+                                   items: [.init(componentID: pad.id, componentName: pad.name, action: .inspected)]), to: id)
+        XCTAssertNil(g.vehicles[0].components.first { $0.id == pad.id }!.lastServiceOdometerKm)
+    }
+
+    func testTripAddsAndRemovesDistance() {
+        var g = Garage()
+        let id = g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#C8102E", odometerKm: 1_000))
+        let trip = TripSummary(vehicleID: id, startedAt: Date().addingTimeInterval(-600), endedAt: Date(),
+                               distanceKm: 12.5, movingSeconds: 500, maxSpeedKmh: 70, origin: .manual, addedToOdometer: false)
+        g.addTrip(trip, addToOdometer: true)
+        XCTAssertEqual(g.vehicles[0].vehicle.odometerKm, 1_012.5, accuracy: 0.001)
+        g.removeTrip(trip.id, subtractFromOdometer: true)
+        XCTAssertEqual(g.vehicles[0].vehicle.odometerKm, 1_000, accuracy: 0.001)
+        XCTAssertTrue(g.trips.isEmpty)
+    }
+
+    func testCatalogTagsAreKnown() {
+        for t in ComponentCatalog.templates(for: .nmaxOld) {
+            XCTAssertFalse(t.partTags.isEmpty, t.key)
+            for tag in t.partTags { XCTAssertTrue(PartTag.all.contains(tag), tag) }
+        }
+        let keys = ComponentCatalog.templates(for: .nmaxOld).map(\.key)
+        XCTAssertEqual(Set(keys).count, keys.count)
+    }
+
+    func testRoundTripStorageAndBackup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = GarageFileStore(directory: dir)
+        var g = Garage()
+        g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#C8102E", odometerKm: 70_000))
+        try store.saveGarage(g)
+        let loaded = try store.loadGarage()
+        XCTAssertEqual(loaded.vehicles.first?.vehicle.name, "Redo")
+        XCTAssertEqual(loaded.vehicles.first?.components.count, g.vehicles.first?.components.count)
+
+        let payload = BackupPayload(garage: g, tripPoints: [:], appVersion: "1.0")
+        let back = try BackupPayload.decode(try payload.encoded())
+        XCTAssertEqual(back.garage.vehicles.count, 1)
+    }
+
+    func testFormatting() {
+        XCTAssertEqual(Fmt.km(70_000), "70.000 km")
+        XCTAssertEqual(Fmt.tripDistance(0.85), "850 m")
+        XCTAssertEqual(Fmt.tripDistance(12.44), "12,4 km")
+        XCTAssertEqual(Fmt.rupiah(65_000), "Rp65.000")
+        XCTAssertEqual(Fmt.duration(3_900), "1 j 05 m")
+    }
+}
+
+final class TripTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// Garis lurus ke utara, `speed` m/s, satu titik per detik.
+    func line(seconds: Int, speed: Double, startLat: Double = 3.5, start: Date? = nil) -> [TrackPoint] {
+        let s = start ?? t0
+        let degPerMeter = 1 / 111_195.0
+        return (0...seconds).map { i in
+            TrackPoint(latitude: startLat + Double(i) * speed * degPerMeter, longitude: 98.6,
+                       timestamp: s.addingTimeInterval(Double(i)), speed: speed, horizontalAccuracy: 5)
+        }
+    }
+
+    func testDistanceAndSpeed() {
+        let stats = TripProcessor.stats(for: line(seconds: 600, speed: 15))
+        XCTAssertEqual(stats.distanceKm, 9.0, accuracy: 0.05)
+        XCTAssertEqual(stats.maxSpeedKmh, 54, accuracy: 0.5)
+        XCTAssertEqual(stats.movingSeconds, 600, accuracy: 1)
+    }
+
+    func testGlitchIsDropped() {
+        var pts = line(seconds: 60, speed: 10)
+        pts[30].latitude += 0.05 // lompatan ±5,5 km dalam 1 detik
+        pts[30].speed = 300
+        let stats = TripProcessor.stats(for: pts)
+        XCTAssertEqual(stats.distanceKm, 0.6, accuracy: 0.03)
+        XCTAssertLessThan(stats.maxSpeedKmh, 40)
+    }
+
+    func testSimplifyKeepsEnds() {
+        let pts = line(seconds: 300, speed: 10)
+        let s = TripProcessor.simplify(pts)
+        XCTAssertEqual(s.count, 2)
+        XCTAssertEqual(s.first, pts.first)
+        XCTAssertEqual(s.last, pts.last)
+    }
+
+    func testAutoDetectorStartAndStop() {
+        var d = AutoTripDetector()
+        var events: [AutoTripDetector.Event] = []
+        // 10 d diam, 5 menit jalan 40 km/j, lalu 6 menit diam.
+        for i in 0..<10 { events.append(d.feed(speed: 0, accuracy: 5, at: t0.addingTimeInterval(Double(i)))) }
+        for i in 10..<310 { events.append(d.feed(speed: 11, accuracy: 5, at: t0.addingTimeInterval(Double(i)))) }
+        for i in 310..<700 { events.append(d.feed(speed: 0, accuracy: 5, at: t0.addingTimeInterval(Double(i)))) }
+        let starts = events.filter { if case .start = $0 { return true } else { return false } }
+        let stops = events.filter { if case .stop = $0 { return true } else { return false } }
+        XCTAssertEqual(starts, [.start(at: t0.addingTimeInterval(10))])
+        XCTAssertEqual(stops, [.stop(at: t0.addingTimeInterval(309))])
+    }
+
+    func testAutoDetectorIgnoresShortBurst() {
+        var d = AutoTripDetector()
+        for i in 0..<15 { XCTAssertEqual(d.feed(speed: 8, accuracy: 5, at: t0.addingTimeInterval(Double(i))), .none) }
+        XCTAssertEqual(d.feed(speed: 0, accuracy: 5, at: t0.addingTimeInterval(16)), .none)
+        XCTAssertEqual(d.state, .idle)
+    }
+
+    func testAutoDetectorSilenceTimeout() {
+        var d = AutoTripDetector()
+        for i in 0..<60 { _ = d.feed(speed: 10, accuracy: 5, at: t0.addingTimeInterval(Double(i))) }
+        XCTAssertTrue(d.isDriving)
+        XCTAssertEqual(d.tick(now: t0.addingTimeInterval(59 + 361)), .stop(at: t0.addingTimeInterval(59)))
+        XCTAssertFalse(d.isDriving)
+    }
+}

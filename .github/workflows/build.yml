@@ -1,0 +1,117 @@
+name: Build CekMotor
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+      CM_SUPABASE_URL: ${{ vars.CM_SUPABASE_URL }}
+      CM_SUPABASE_KEY: ${{ vars.CM_SUPABASE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Test MotorCore (logika inti)
+        run: swift test --package-path MotorCore
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen ldid
+          xcodegen generate
+
+      - name: Build (tanpa tanda tangan)
+        run: |
+          xcodebuild -project CekMotor.xcodeproj -scheme CekMotor \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CM_SUPABASE_URL="$CM_SUPABASE_URL" CM_SUPABASE_KEY="$CM_SUPABASE_KEY" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || { grep -E "error:" -A4 build.log | head -200; tail -40 build.log; exit 1; }
+          grep -E "warning:" build.log | grep -v "/SourcePackages/" | sort -u | head -60 || true
+
+      - name: Package .ipa (entitlement App Group ditanam lewat ldid)
+        run: |
+          rm -rf Payload && mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/CekMotor.app Payload/
+          APP=Payload/CekMotor.app
+          ls "$APP" "$APP/PlugIns"
+          test -f "$APP/nmax_old.bin" || { echo "Model 3D tidak ikut terbawa"; exit 1; }
+          ldid -SCekMotorWidgets/CekMotorWidgets.entitlements "$APP/PlugIns/CekMotorWidgets.appex/CekMotorWidgets"
+          ldid -SCekMotor/CekMotor.entitlements "$APP/CekMotor"
+          ldid -e "$APP/CekMotor"
+          zip -qry CekMotor.ipa Payload
+          ls -la CekMotor.ipa
+
+      - name: SideStore/AltStore source
+        run: |
+          SIZE=$(stat -f%z CekMotor.ipa)
+          DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          BASE="https://github.com/${{ github.repository }}/releases/download/latest"
+          ICON="https://raw.githubusercontent.com/${{ github.repository }}/main/CekMotor/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+          cat > source.json <<EOF
+          {
+            "name": "CekMotor",
+            "identifier": "com.ellan8888.cekmotor.source",
+            "apps": [
+              {
+                "name": "CekMotor",
+                "bundleIdentifier": "com.ellan8888.cekmotor",
+                "developerName": "Al",
+                "localizedDescription": "Catat servis motor, pantau komponen dengan model 3D, dan rekam perjalanan.",
+                "iconURL": "$ICON",
+                "versions": [
+                  {
+                    "version": "$VERSION",
+                    "buildVersion": "${{ github.run_number }}",
+                    "date": "$DATE",
+                    "downloadURL": "$BASE/CekMotor.ipa",
+                    "size": $SIZE,
+                    "minOSVersion": "17.0"
+                  }
+                ],
+                "appPermissions": {
+                  "entitlements": ["com.apple.security.application-groups"],
+                  "privacy": {
+                    "NSLocationWhenInUseUsageDescription": "Merekam perjalanan dan menambah odometer.",
+                    "NSLocationAlwaysAndWhenInUseUsageDescription": "Lacak Otomatis merekam perjalanan sendiri."
+                  }
+                }
+              }
+            ],
+            "news": []
+          }
+          EOF
+          cat source.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CekMotor-${{ env.VERSION }}
+          path: |
+            CekMotor.ipa
+            build.log
+
+      - name: Publish release "latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest CekMotor.ipa source.json \
+            --target "${{ github.sha }}" \
+            --title "CekMotor $VERSION" \
+            --notes "Unduh CekMotor.ipa lalu pasang lewat iloader/SideStore. Versi $VERSION (commit ${{ github.sha }})." \
+            --latest

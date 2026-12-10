@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Preview NMAX</title>
+<style>html,body{margin:0;background:#0b0b0d}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const q = new URLSearchParams(location.search);
+const view = q.get('view') || 'threequarter';
+const xray = q.get('xray');            // tag yang disorot
+const W = +(q.get('w') || 900), H = +(q.get('h') || 700);
+
+const base = '../../CekMotor/Resources/Models/';
+const [manifest, matDefs, bin] = await Promise.all([
+  fetch(base + 'nmax_old.json').then(r => r.json()),
+  fetch(base + 'materials.json').then(r => r.json()),
+  fetch(base + 'nmax_old.bin').then(r => r.arrayBuffer()),
+]);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.background = new THREE.Color('#0b0b0d');
+if (q.get('glow')) {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  g.fillStyle = '#0b0b0d'; g.fillRect(0,0,512,512);
+  const r = g.createRadialGradient(256,230,10,256,230,300); r.addColorStop(0,'rgba(255,138,31,0.75)'); r.addColorStop(0.45,'rgba(255,110,20,0.22)'); r.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle = r; g.fillRect(0,0,512,512);
+  scene.background = new THREE.CanvasTexture(c); scene.background.colorSpace = THREE.SRGBColorSpace;
+}
+
+const verts = new Float32Array(bin, 0, manifest.vertexCount * 6);
+const idx = new Uint32Array(bin, manifest.indexByteOffset, manifest.indexCount);
+
+function makeMat(name) {
+  const d = matDefs.materials[name];
+  const m = new THREE.MeshPhysicalMaterial({
+    color: d.color, metalness: d.metalness, roughness: d.roughness,
+    clearcoat: d.clearcoat || 0, clearcoatRoughness: 0.08,
+    transparent: (d.opacity ?? 1) < 1, opacity: d.opacity ?? 1,
+  });
+  if (d.emission) { m.emissive = new THREE.Color(d.emission); m.emissiveIntensity = d.emissionStrength ?? 1; }
+  return m;
+}
+const mats = Object.fromEntries(manifest.materials.map(n => [n, makeMat(n)]));
+const ghost = new THREE.MeshPhysicalMaterial({ color: '#b8a89a', metalness: 0, roughness: 0.5, transparent: true, opacity: 0.12, depthWrite: false });
+const glow = new THREE.MeshPhysicalMaterial({ color: '#FF9F1A', emissive: '#FF7A00', emissiveIntensity: 0.9, metalness: 0.2, roughness: 0.4 });
+
+const root = new THREE.Group();
+for (const p of manifest.parts) {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(p.vertexCount * 3), nor = new Float32Array(p.vertexCount * 3);
+  for (let i = 0; i < p.vertexCount; i++) {
+    const o = (p.vertexOffset + i) * 6;
+    pos.set([verts[o], verts[o + 1], verts[o + 2]], i * 3);
+    nor.set([verts[o + 3], verts[o + 4], verts[o + 5]], i * 3);
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  const ii = new Uint32Array(p.indexCount);
+  for (let i = 0; i < p.indexCount; i++) ii[i] = idx[p.indexOffset + i] ;
+  g.setIndex(new THREE.BufferAttribute(ii, 1));
+  let m = mats[p.material];
+  if (xray) m = (p.tag === xray) ? glow : ghost;
+  const mesh = new THREE.Mesh(g, m);
+  if (xray && p.tag !== xray) mesh.renderOrder = 2;
+  root.add(mesh);
+}
+scene.add(root);
+
+// Lantai + cahaya oranye di belakang (gaya kartu aplikasi)
+const floor = q.get('nofloor') ? new THREE.Group() : new THREE.Mesh(new THREE.CircleGeometry(1.6, 64), new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.9 }));
+if (floor.isMesh) floor.rotation.x = -Math.PI / 2; scene.add(floor);
+scene.add(new THREE.HemisphereLight('#ffffff', '#202020', 0.6));
+const key = new THREE.DirectionalLight('#ffffff', 2.2); key.position.set(1.5, 2.5, 2); scene.add(key);
+const rim = new THREE.DirectionalLight('#ffb36b', 1.4); rim.position.set(-2, 1.2, -1.5); scene.add(rim);
+
+const cam = new THREE.PerspectiveCamera(30, W / H, 0.05, 20);
+const target = new THREE.Vector3(0, 0.55, 0);
+const views = {
+  threequarter: [1.9, 1.15, -2.6],   // kiri depan (sisi CVT), seperti kartu aplikasi
+  left: [0, 0.6, -3.6],
+  right: [0, 0.6, 3.6],
+  front: [3.6, 0.8, 0],
+  rear: [-3.6, 0.9, 0.4],
+  top: [0.01, 4, 0],
+  rightq: [1.8, 1.1, 2.6],
+  icon: [2.75, 1.55, -3.75],
+};
+cam.position.set(...views[view]);
+cam.lookAt(target);
+renderer.render(scene, cam);
+document.title = 'ready';
+</script>
+</body></html>

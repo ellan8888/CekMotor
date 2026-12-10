@@ -1,0 +1,10 @@
+*.xcodeproj/
+build/
+.build/
+Payload/
+*.ipa
+DerivedData/
+.swiftpm/
+.DS_Store
+CekMotor/Info.plist
+CekMotorWidgets/Info.plist

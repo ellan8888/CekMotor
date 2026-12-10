@@ -1,0 +1,99 @@
+name: CekMotor
+options:
+  bundleIdPrefix: com.ellan8888
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  MotorCore:
+    path: MotorCore
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  CekMotor:
+    type: application
+    platform: iOS
+    sources:
+      - path: CekMotor
+        excludes:
+          - "Resources/Models/**"
+          - "CekMotor.entitlements"
+      - path: CekMotor/Resources/Models
+        buildPhase: resources
+      - path: Shared
+    dependencies:
+      - package: MotorCore
+      - target: CekMotorWidgets
+        embed: true
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ellan8888.cekmotor
+        PRODUCT_NAME: CekMotor
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_PREVIEWS: NO
+        CODE_SIGN_ENTITLEMENTS: CekMotor/CekMotor.entitlements
+    info:
+      path: CekMotor/Info.plist
+      properties:
+        CFBundleDisplayName: CekMotor
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - location
+        NSSupportsLiveActivities: true
+        NSLocationWhenInUseUsageDescription: Lokasi dipakai untuk merekam perjalanan dan menambah odometer motormu.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Izin "Selalu" dipakai Lacak Otomatis untuk merekam perjalanan sendiri saat kamu berkendara, walaupun aplikasi tidak dibuka.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.ellan8888.cekmotor
+            CFBundleURLSchemes:
+              - cekmotor
+        CMAppGroup: group.com.ellan8888.cekmotor
+        CMSupabaseURL: $(CM_SUPABASE_URL)
+        CMSupabaseKey: $(CM_SUPABASE_KEY)
+
+  CekMotorWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: CekMotorWidgets
+        excludes:
+          - "CekMotorWidgets.entitlements"
+      - path: Shared
+    dependencies:
+      - package: MotorCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ellan8888.cekmotor.widgets
+        PRODUCT_NAME: CekMotorWidgets
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        ENABLE_PREVIEWS: NO
+        CODE_SIGN_ENTITLEMENTS: CekMotorWidgets/CekMotorWidgets.entitlements
+    info:
+      path: CekMotorWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: CekMotor
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CMAppGroup: group.com.ellan8888.cekmotor
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
