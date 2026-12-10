@@ -48,8 +48,8 @@ python3 shoot.py /tmp/cek.png view=threequarter view=left xray=cvt
 
 Setiap bagian punya `tag` (mis. `cvt`, `engine_oil`, `tire_front`) yang dihubungkan ke komponen di `MotorCore/ComponentCatalog.swift`. Model lain (misalnya hasil unduhan) bisa dipakai selama formatnya sama.
 
-### Cadangan online (opsional)
+### Cadangan online
 
-Isi variabel repo `CM_SUPABASE_URL` dan `CM_SUPABASE_KEY` (Settings → Secrets and variables → Actions → Variables). Tanpa itu, menu cadangan online disembunyikan dan cadangan file tetap tersedia.
+Memakai project Supabase `my-task-manager`, tapi terpisah total: tabel ada di skema privat `cekmotor` yang tidak bisa dibaca lewat API. Aplikasi hanya bisa memanggil 3 fungsi (`cekmotor_backup_put/get/info`) dengan hash SHA-256 dari kode cadangan. Server menyimpan 3 versi terakhir per kode. URL dan kunci publik ada di `project.yml` (`CMSupabaseURL`, `CMSupabaseKey`).
 
 Build lokal di Mac: `brew install xcodegen && xcodegen generate && open CekMotor.xcodeproj`.

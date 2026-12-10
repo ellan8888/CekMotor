@@ -64,8 +64,8 @@ targets:
             CFBundleURLSchemes:
               - cekmotor
         CMAppGroup: group.com.ellan8888.cekmotor
-        CMSupabaseURL: $(CM_SUPABASE_URL)
-        CMSupabaseKey: $(CM_SUPABASE_KEY)
+        CMSupabaseURL: https://arhecpwpfnbzbnaewxir.supabase.co
+        CMSupabaseKey: sb_publishable_LHgTVRtfpiPYkR2KAlV2pw_5xQU_Al8
 
   CekMotorWidgets:
     type: app-extension
