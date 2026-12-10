@@ -33,7 +33,7 @@ enum Theme {
 
     /// Pilihan warna bodi motor.
     static let bodyColors: [(name: String, hex: String)] = [
-        ("Merah", "#C8102E"), ("Hitam Doff", "#2A2B2F"), ("Putih", "#E9E9E6"),
+        ("Merah Doff", "#A8232B"), ("Merah Glossy", "#C8102E"), ("Hitam Doff", "#2A2B2F"), ("Putih", "#E9E9E6"),
         ("Biru Matte", "#2F4E7A"), ("Abu Titan", "#6B6F76"), ("Kuning", "#E5B219"),
     ]
 }

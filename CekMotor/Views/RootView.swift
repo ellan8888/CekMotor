@@ -41,7 +41,7 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var name = "NMAX"
     @State private var odometer: Double? = nil
-    @State private var colorHex = "#C8102E"
+    @State private var colorHex = "#A8232B"
     @State private var plate = ""
     @State private var year: Int = 2017
     @State private var showRestore = false

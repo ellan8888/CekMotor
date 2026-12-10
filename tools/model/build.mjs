@@ -203,7 +203,7 @@ function distToPolygon(x, y, poly) {
 
 /** Panel bodi membulat: ekstrusi + pecah segitiga + gembung di tengah (makin jauh dari tepi makin menonjol). */
 function panelRef(points, half, { bevel = 0.05, bulge = 0.03, falloff = 0.12, samples = 12, sharp = [] } = {}, taperFn = null) {
-  return { outline: smooth(points, { samples, sharp }), half, bulge, falloff, taper: taperFn };
+  return { outline: smooth(points, { samples, sharp }), half, bevel, bulge, falloff, taper: taperFn };
 }
 function panel(points, z0, z1, { bevel = 0.05, bulge = 0.03, falloff = 0.12, samples = 12, sharp = [], maxEdge = 0.028 } = {}) {
   const outline = smooth(points, { samples, sharp });
@@ -231,7 +231,10 @@ function skin(points, ref, { thickness = 0.005, lift = 0.002, samples = 8, maxEd
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), t = p.getZ(i) / 0.01; // t: 0 (dalam) … 1 (luar)
     const d = distToPolygon(x, y, ref.outline);
-    const surf = (ref.half + ref.bulge * ss(0, ref.falloff, d)) * (ref.taper ? ref.taper(x, y) : 1);
+    // Ikuti tepi membulat (bevel) panel: di dekat garis luar permukaan melengkung ke dalam.
+    const bt = ref.bevel ?? 0;
+    const bevelDrop = d < bt ? bt - Math.sqrt(Math.max(0, bt * bt - (bt - d) * (bt - d))) : 0;
+    const surf = (ref.half - bevelDrop + ref.bulge * ss(0, ref.falloff, d)) * (ref.taper ? ref.taper(x, y) : 1);
     p.setZ(i, surf + lift - thickness * 0.5 + thickness * t);
   }
   return g;
@@ -386,14 +389,14 @@ add('leg_shield', 'trimBlack', taper(panel([
 // Cover depan (warna bodi): dari atas spatbor naik ke lampu, lalu ke setang. Meruncing ke depan.
 const frontTaper = (x, y) => lerp(1, 0.6, ss(0.60, 0.93, x)) * lerp(0.7, 1, ss(0.42, 0.82, y)) * lerp(1, 0.92, ss(0.92, 1.0, y));
 const frontPts = [
-  [0.38, 0.42], [0.53, 0.47], [0.64, 0.525], [0.76, 0.55], [0.83, 0.585], [0.885, 0.70], [0.925, 0.835], [0.915, 0.885],
-  [0.82, 0.935], [0.68, 0.975], [0.53, 0.99], [0.45, 0.93], [0.405, 0.76], [0.385, 0.58],
+  [0.38, 0.42], [0.53, 0.47], [0.64, 0.525], [0.76, 0.55], [0.83, 0.585], [0.885, 0.70], [0.925, 0.835], [0.915, 0.89],
+  [0.84, 0.925], [0.70, 0.93], [0.56, 0.915], [0.47, 0.875], [0.405, 0.76], [0.385, 0.58],
 ];
-const frontOpts = { bevel: 0.035, bulge: 0.03, falloff: 0.16, sharp: [6, 7] };
-add('front_cover', 'body', taper(panel(frontPts, -0.16, 0.16, frontOpts), frontTaper));
-const frontRef = panelRef(frontPts, 0.16, frontOpts, frontTaper);
+const frontOpts = { bevel: 0.028, bulge: 0.014, falloff: 0.12, sharp: [6, 7] };
+add('front_cover', 'body', taper(panel(frontPts, -0.155, 0.155, frontOpts), frontTaper));
+const frontRef = panelRef(frontPts, 0.155, frontOpts, frontTaper);
 // Lis gelap di bawah cover depan (di atas roda)
-add('front_lower', 'trimBlack', taper(extrude([
+add('front_lower', 'panelGrey', taper(extrude([
   [0.45, 0.405], [0.55, 0.45], [0.66, 0.50], [0.77, 0.525], [0.80, 0.545], [0.76, 0.56], [0.64, 0.54], [0.53, 0.49], [0.46, 0.45],
 ], -0.17, 0.17, { bevel: 0.02, samples: 8 }), frontTaper));
 
@@ -422,13 +425,21 @@ for (const side of [1, -1]) {
   add(`turn_front_${side > 0 ? 'r' : 'l'}`, 'amber', side > 0 ? g : mirrorZ(g));
 }
 // Emblem garis krom di samping cover depan
-addPair('front_side_panel', 'accentDark', skin([[0.47, 0.56], [0.62, 0.60], [0.78, 0.66], [0.86, 0.73], [0.80, 0.72], [0.62, 0.65], [0.48, 0.62]], frontRef, { thickness: 0.006 }));
-addPair('front_side_trim', 'chrome', skin([[0.50, 0.64], [0.70, 0.685], [0.84, 0.75], [0.84, 0.757], [0.70, 0.693], [0.50, 0.648]], frontRef, { thickness: 0.004, lift: 0.004 }));
+// Bagian bawah-belakang cover depan berwarna abu gelap (menyambung ke panel abu di dek)
+addPair('front_side_panel', 'panelGrey', skin([[0.39, 0.43], [0.53, 0.475], [0.64, 0.53], [0.60, 0.60], [0.50, 0.64], [0.43, 0.62], [0.40, 0.55]], frontRef, { thickness: 0.006 }));
+// Garis tajam di samping cover depan (lipatan bodi NMAX)
+addPair('front_side_trim', 'trimGloss', skin([[0.47, 0.70], [0.66, 0.70], [0.84, 0.76], [0.84, 0.768], [0.66, 0.709], [0.47, 0.709]], frontRef, { thickness: 0.004, lift: 0.003 }));
+// Aksen perak di tengah muka (di antara dua lampu)
+add('front_nose_silver', 'accentSilver', extrude([[0.905, 0.80], [0.93, 0.83], [0.935, 0.895], [0.915, 0.92], [0.895, 0.88]], -0.03, 0.03, { bevel: 0.008, samples: 8 }));
+add('front_emblem', 'chrome', rbox(0.935, 0.845, 0, 0.01, 0.018, 0.022, 0.004));
 
-// Kaca depan (visor) kecil, menyempit ke atas
-add('windscreen', 'smokedGlass', taper(extrude([
-  [0.655, 0.99], [0.725, 0.985], [0.705, 1.05], [0.665, 1.115], [0.635, 1.105], [0.64, 1.03],
-], -0.13, 0.13, { bevel: 0.005, samples: 8 }), (x, y) => lerp(1, 0.55, ss(1.0, 1.115, y))));
+// Visor tinggi hitam (ciri NMAX lama): pelat tipis miring, melebar di bawah, menyempit ke atas
+{
+  const front = [[0.905, 0.905], [0.875, 0.965], [0.82, 1.05], [0.765, 1.13], [0.745, 1.15]];
+  const back = front.map(([x, y]) => [x - 0.014, y - 0.004]).reverse();
+  add('windscreen', 'visor', taper(extrude([...front, ...back], -0.168, 0.168, { bevel: 0.005, samples: 6 }),
+    (x, y) => lerp(1, 0.5, ss(0.93, 1.15, y))));
+}
 
 // =====================================================================
 // SETANG & PANEL METER
@@ -463,9 +474,9 @@ for (const side of [1, -1]) {
 add('floorboard', 'floorMat', extrude([
   [0.34, 0.385], [0.32, 0.415], [-0.11, 0.415], [-0.14, 0.40], [-0.12, 0.385],
 ], -0.165, 0.165, { bevel: 0.012, smoothIt: false }));
-add('floor_side', 'trimBlack', extrude([
-  [0.40, 0.40], [0.34, 0.25], [0.10, 0.20], [-0.14, 0.21], [-0.20, 0.30], [-0.16, 0.40],
-], -0.19, 0.19, { bevel: 0.05, samples: 10 }));
+add('floor_side', 'panelGrey', taper(panel([
+  [0.44, 0.41], [0.36, 0.25], [0.10, 0.195], [-0.14, 0.205], [-0.22, 0.30], [-0.16, 0.415],
+], -0.17, 0.17, { bevel: 0.05, bulge: 0.02, falloff: 0.08 }), (x) => lerp(1, 0.85, ss(0.25, 0.44, x))));
 // Garis aksen samping dek (perak)
 addPair('floor_trim', 'accentSilver', extrude([[0.33, 0.345], [0.10, 0.30], [-0.15, 0.305], [-0.15, 0.32], [0.10, 0.318], [0.33, 0.36]], 0.188, 0.196, { bevel: 0.002, samples: 8 }));
 
@@ -481,14 +492,15 @@ const rearOpts = { bevel: 0.06, bulge: 0.035, falloff: 0.14 };
 add('rear_body', 'body', taper(panel(rearBodyProfile, -0.15, 0.15, rearOpts), rearTaper));
 const rearRef = panelRef(rearBodyProfile, 0.15, rearOpts, rearTaper);
 
-// Panel bumerang (abu gelap metalik) menempel di kedua sisi bodi belakang
-addPair('side_boomerang', 'accentDark', skin([
-  [-0.09, 0.47], [-0.20, 0.50], [-0.40, 0.56], [-0.62, 0.635], [-0.84, 0.72], [-0.93, 0.775], [-0.90, 0.735], [-0.70, 0.625], [-0.46, 0.53], [-0.24, 0.46], [-0.10, 0.44],
-], rearRef, { thickness: 0.006 }));
-// List krom tipis di atas bumerang
-addPair('side_chrome', 'chrome', skin([
-  [-0.12, 0.505], [-0.45, 0.60], [-0.80, 0.735], [-0.80, 0.745], [-0.45, 0.61], [-0.12, 0.515],
-], rearRef, { thickness: 0.004, lift: 0.004 }));
+// Panel abu gelap besar di bagian bawah bodi belakang (khas NMAX lama), batasnya naik ke belakang
+addPair('side_boomerang', 'panelGrey', skin([
+  [-0.035, 0.42], [-0.075, 0.535], [-0.20, 0.565], [-0.42, 0.605], [-0.66, 0.655], [-0.86, 0.725], [-0.95, 0.785],
+  [-0.955, 0.77], [-0.88, 0.715], [-0.73, 0.635], [-0.56, 0.56], [-0.40, 0.49], [-0.24, 0.43], [-0.12, 0.405],
+], rearRef, { thickness: 0.006, samples: 10 }));
+// Garis lipatan gelap di batas merah–abu
+addPair('side_chrome', 'trimGloss', skin([
+  [-0.075, 0.535], [-0.20, 0.565], [-0.42, 0.605], [-0.66, 0.655], [-0.86, 0.725], [-0.86, 0.735], [-0.66, 0.665], [-0.42, 0.615], [-0.20, 0.575], [-0.075, 0.545],
+], rearRef, { thickness: 0.004, lift: 0.004, samples: 6 }));
 
 // Jok bertingkat
 add('seat', 'seat', panel([

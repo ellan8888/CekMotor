@@ -49,7 +49,7 @@ enum DemoMode {
     static func seed(into store: GarageFileStore) -> Garage {
         let now = Date()
         let day: TimeInterval = 86_400
-        var vehicle = Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#C8102E", plate: "BK 4517 AEL",
+        var vehicle = Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#A8232B", plate: "BK 4517 AEL",
                               year: 2017, odometerKm: 70_000, createdAt: now.addingTimeInterval(-120 * day))
         vehicle.odometerLog = [
             OdometerReading(date: now.addingTimeInterval(-90 * day), km: 67_600, source: .manual),
