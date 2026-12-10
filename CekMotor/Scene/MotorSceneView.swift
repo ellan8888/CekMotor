@@ -66,8 +66,8 @@ struct MotorSceneView: UIViewRepresentable {
         private var highlightMaterials: [String: SCNMaterial] = [:]
 
         /// Sudut kamera bawaan: 3/4 depan sisi kiri (sisi CVT), seperti foto katalog.
-        private let cameraOffset = SIMD3<Float>(1.95, 1.05, -2.75)
-        private let target = SIMD3<Float>(0, 0.53, 0)
+        private let cameraOffset = SIMD3<Float>(1.95, 1.05, -2.75) * 1.32
+        private let target = SIMD3<Float>(0, 0.5, 0)
 
         func setup(view: SCNView, resource: String, bodyHex: String) {
             self.view = view
@@ -189,11 +189,12 @@ struct MotorSceneView: UIViewRepresentable {
             m.lightingModel = .physicallyBased
             m.diffuse.contents = UIColor(red: 0.78, green: 0.72, blue: 0.66, alpha: 1)
             m.metalness.contents = 0.0
-            m.roughness.contents = 0.6
-            m.transparency = 0.13
+            m.roughness.contents = 0.5
+            m.emission.contents = UIColor(red: 0.35, green: 0.3, blue: 0.27, alpha: 1)
             m.blendMode = .alpha
             m.writesToDepthBuffer = false
-            m.isDoubleSided = true
+            m.readsFromDepthBuffer = true
+            m.isDoubleSided = false
             return m
         }
 
@@ -205,6 +206,7 @@ struct MotorSceneView: UIViewRepresentable {
             m.diffuse.contents = c
             m.emission.contents = c
             m.emission.intensity = 0.7
+            m.writesToDepthBuffer = true
             m.metalness.contents = 0.2
             m.roughness.contents = 0.4
             highlightMaterials[hex] = m
@@ -221,21 +223,28 @@ struct MotorSceneView: UIViewRepresentable {
             lastState = state
             guard let model else { return }
 
+            // Tembus pandang memakai opacity node (lebih andal daripada transparency material di SceneKit):
+            // bagian lain jadi "hantu" pucat, bagian yang disorot tetap padat dan bercahaya.
             SCNTransaction.begin()
             SCNTransaction.animationDuration = animated ? 0.35 : 0
             for node in model.partNodes {
                 guard let name = node.name else { continue }
                 let tag = model.tagByNodeName[name]
-                let original = model.originalMaterials[name]
                 if let tag, let hex = state.highlights[tag] {
-                    node.geometry?.materials = [highlightMaterial(hex)]
-                    node.renderingOrder = 0
+                    node.geometry?.firstMaterial = highlightMaterial(hex)
+                    node.opacity = 1
+                    node.renderingOrder = 20
+                    node.castsShadow = true
                 } else if state.xray {
-                    node.geometry?.materials = [ghostMaterial]
+                    node.geometry?.firstMaterial = ghostMaterial
+                    node.opacity = 0.16
                     node.renderingOrder = 10
-                } else if let original {
-                    node.geometry?.materials = [original]
+                    node.castsShadow = false
+                } else if let original = model.originalMaterials[name] {
+                    node.geometry?.firstMaterial = original
+                    node.opacity = 1
                     node.renderingOrder = 0
+                    node.castsShadow = true
                 }
             }
             SCNTransaction.commit()

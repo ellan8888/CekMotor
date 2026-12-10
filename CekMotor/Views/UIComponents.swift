@@ -44,6 +44,8 @@ struct StatusPill: View {
             if !compact {
                 Text(status.title)
                     .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
         .foregroundStyle(Theme.color(for: status))

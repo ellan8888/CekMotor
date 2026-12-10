@@ -47,6 +47,9 @@ targets:
       path: CekMotor/Info.plist
       properties:
         CFBundleDisplayName: CekMotor
+        CFBundleDevelopmentRegion: id
+        CFBundleLocalizations:
+          - id
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
