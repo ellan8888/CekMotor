@@ -230,6 +230,8 @@ struct MotorSceneView: UIViewRepresentable {
             for node in model.partNodes {
                 guard let name = node.name else { continue }
                 let tag = model.tagByNodeName[name]
+                // Komponen dalam hanya tampil saat X-ray (di tampilan biasa tertutup bodi).
+                node.isHidden = model.internalNodeNames.contains(name) && !state.xray
                 if let tag, let hex = state.highlights[tag] {
                     node.geometry?.firstMaterial = highlightMaterial(hex)
                     node.opacity = 1

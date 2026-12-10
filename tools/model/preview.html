@@ -14,9 +14,9 @@ const W = +(q.get('w') || 900), H = +(q.get('h') || 700);
 
 const base = '../../CekMotor/Resources/Models/';
 const [manifest, matDefs, bin] = await Promise.all([
-  fetch(base + 'nmax_old.json').then(r => r.json()),
+  fetch(base + (q.get('m')||'nmax_old') + '.json').then(r => r.json()),
   fetch(base + 'materials.json').then(r => r.json()),
-  fetch(base + 'nmax_old.bin').then(r => r.arrayBuffer()),
+  fetch(base + (q.get('m')||'nmax_old') + '.bin').then(r => r.arrayBuffer()),
 ]);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -55,6 +55,7 @@ const glow = new THREE.MeshPhysicalMaterial({ color: '#FF9F1A', emissive: '#FF7A
 
 const root = new THREE.Group();
 for (const p of manifest.parts) {
+  if (p.internal && !xray) continue;
   const g = new THREE.BufferGeometry();
   const pos = new Float32Array(p.vertexCount * 3), nor = new Float32Array(p.vertexCount * 3);
   for (let i = 0; i < p.vertexCount; i++) {

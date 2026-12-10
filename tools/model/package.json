@@ -1,1 +1,1 @@
-{ "name": "cekmotor-model", "private": true, "type": "module", "dependencies": { "three": "0.187.0" } }
+{"name":"cekmotor-model","private":true,"type":"module","dependencies":{"@gltf-transform/core":"^4.5.1","gl-matrix":"^3.4.4","three":"0.187.0"}}

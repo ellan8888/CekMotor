@@ -12,6 +12,8 @@ struct ModelManifest: Decodable {
         var vertexCount: Int
         var indexOffset: Int
         var indexCount: Int
+        /// Komponen dalam (mesin, aki, dll.): hanya tampil di mode X-ray.
+        var `internal`: Bool?
     }
     struct Bounds: Decodable { var min: [Float]; var max: [Float] }
 
@@ -44,17 +46,19 @@ final class LoadedMotorModel {
     let root: SCNNode
     let partNodes: [SCNNode]
     let tagByNodeName: [String: String]
+    let internalNodeNames: Set<String>
     /// Material asli per bagian (untuk dikembalikan setelah mode X-ray).
     let originalMaterials: [String: SCNMaterial]
     let materialsByName: [String: SCNMaterial]
     let bounds: (min: SCNVector3, max: SCNVector3)
 
-    init(root: SCNNode, partNodes: [SCNNode], tagByNodeName: [String: String],
+    init(root: SCNNode, partNodes: [SCNNode], tagByNodeName: [String: String], internalNodeNames: Set<String>,
          originalMaterials: [String: SCNMaterial], materialsByName: [String: SCNMaterial],
          bounds: (min: SCNVector3, max: SCNVector3)) {
         self.root = root
         self.partNodes = partNodes
         self.tagByNodeName = tagByNodeName
+        self.internalNodeNames = internalNodeNames
         self.originalMaterials = originalMaterials
         self.materialsByName = materialsByName
         self.bounds = bounds
@@ -90,6 +94,7 @@ enum MotorModelLoader {
         var nodes: [SCNNode] = []
         var tags: [String: String] = [:]
         var originals: [String: SCNMaterial] = [:]
+        var internals = Set<String>()
         let stride = manifest.vertexStride * MemoryLayout<Float>.size
 
         for part in manifest.parts {
@@ -114,6 +119,10 @@ enum MotorModelLoader {
             node.name = part.name
             node.castsShadow = true
             if let tag = part.tag { tags[part.name] = tag }
+            if part.internal == true {
+                internals.insert(part.name)
+                node.isHidden = true
+            }
             originals[part.name] = material
             root.addChildNode(node)
             nodes.append(node)
@@ -121,7 +130,7 @@ enum MotorModelLoader {
 
         let b = manifest.bounds
         let bounds = (SCNVector3(b.min[0], b.min[1], b.min[2]), SCNVector3(b.max[0], b.max[1], b.max[2]))
-        return LoadedMotorModel(root: root, partNodes: nodes, tagByNodeName: tags,
+        return LoadedMotorModel(root: root, partNodes: nodes, tagByNodeName: tags, internalNodeNames: internals,
                                 originalMaterials: originals, materialsByName: materials, bounds: bounds)
     }
 

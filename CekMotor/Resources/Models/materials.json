@@ -141,11 +141,11 @@
       "roughness": 0.7
     },
     "headlight": {
-      "color": "#F4F7FF",
-      "metalness": 0.0,
-      "roughness": 0.05,
-      "emission": "#DCE8FF",
-      "emissionStrength": 1.2
+      "color": "#C9D1DC",
+      "metalness": 0.4,
+      "roughness": 0.12,
+      "emission": "#E6EEFF",
+      "emissionStrength": 0.35
     },
     "tailRed": {
       "color": "#7A0A12",
@@ -180,8 +180,8 @@
       "roughness": 0.5
     },
     "panelGrey": {
-      "color": "#6A6E75",
-      "metalness": 0.15,
+      "color": "#4B4E54",
+      "metalness": 0.2,
       "roughness": 0.55
     },
     "visor": {
