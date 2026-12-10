@@ -37,16 +37,19 @@ Catatan Apple ID gratis:
 | `Shared/` | Kode yang dipakai aplikasi dan widget. |
 | `tools/model/` | Generator model 3D (Node + three.js) dan preview. |
 
-### Mengubah model 3D
+### Model 3D
+
+Model yang dipakai aplikasi (`Resources/Models/nmax_old.*`) dibuat dari bodi NMAX hasil unduhan (`tools/model/ext/nmax_old_source.glb`) ditambah komponen dalam buatan CekMotor (mesin, busi, throttle body, filter udara, radiator, aki) yang hanya tampil di mode X-ray.
 
 ```bash
 cd tools/model
 npm install
-node build.mjs                      # tulis ulang Resources/Models/nmax_old.*
+node import.mjs ext/nmax_old_source.glb nmax_old   # bodi impor + komponen dalam
+CM_MODEL_NAME=nmax_old node build.mjs              # (cadangan) model 100% prosedural
 python3 shoot.py /tmp/cek.png view=threequarter view=left xray=cvt
 ```
 
-Setiap bagian punya `tag` (mis. `cvt`, `engine_oil`, `tire_front`) yang dihubungkan ke komponen di `MotorCore/ComponentCatalog.swift`. Model lain (misalnya hasil unduhan) bisa dipakai selama formatnya sama.
+Peta bagian glb → material & tag ada di `import.mjs` (`MAP`). Tag dihubungkan ke komponen di `MotorCore/ComponentCatalog.swift`.
 
 ### Cadangan online
 
