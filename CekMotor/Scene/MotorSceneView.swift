@@ -246,8 +246,10 @@ struct MotorSceneView: UIViewRepresentable {
             if let tag = state.focusedTag, let hex = state.highlights[tag] {
                 let m = highlightMaterial(hex)
                 let pulse = SCNAction.customAction(duration: 1.4) { _, t in
-                    let phase = Double(t) / 1.4
-                    m.emission.intensity = CGFloat(0.55 + 0.6 * (0.5 - 0.5 * cos(phase * 2 * .pi)))
+                    let phase: Double = Double(t) / 1.4
+                    let wave: Double = 0.5 - 0.5 * cos(phase * 2.0 * Double.pi)
+                    let value: Double = 0.55 + 0.6 * wave
+                    m.emission.intensity = CGFloat(value)
                 }
                 model.nodes(withTags: [tag]).first?.runAction(.repeatForever(pulse), forKey: "pulse")
                 if previous?.focusedTag != tag { rotate(toShow: tag, animated: animated) }
