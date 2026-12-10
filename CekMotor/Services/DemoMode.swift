@@ -3,7 +3,7 @@ import MotorCore
 
 /// Mode demo untuk preview di Simulator (dipakai workflow screenshot).
 /// Argumen peluncuran:
-///   -CMDemo            pakai data contoh di folder sementara (data asli tidak tersentuh)
+///   -CMDemo            (atau dijalankan di Appetize.io) pakai data contoh di folder sementara (data asli tidak tersentuh)
 ///   -CMTab <nama>      vehicle | trips | history | settings
 ///   -CMXray            nyalakan mode X-ray
 ///   -CMSelect <kunci>  buka detail komponen, mis. oli_mesin
@@ -13,7 +13,9 @@ import MotorCore
 enum DemoMode {
     static let args = ProcessInfo.processInfo.arguments
 
-    static var isOn: Bool { args.contains("-CMDemo") }
+    /// Appetize.io (preview di browser) otomatis memakai data contoh.
+    static var isAppetize: Bool { UserDefaults.standard.bool(forKey: "isAppetize") }
+    static var isOn: Bool { args.contains("-CMDemo") || isAppetize }
     static var xray: Bool { args.contains("-CMXray") }
     static var openTrip: Bool { args.contains("-CMTrip") }
     static var stats: Bool { args.contains("-CMStats") }

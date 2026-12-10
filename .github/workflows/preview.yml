@@ -81,6 +81,31 @@ jobs:
             shots
             build.log
 
+      - name: Unggah ke Appetize.io (preview interaktif di browser)
+        env:
+          APPETIZE_API_TOKEN: ${{ secrets.APPETIZE_API_TOKEN }}
+        run: |
+          if [ -z "$APPETIZE_API_TOKEN" ]; then echo "Secret APPETIZE_API_TOKEN belum diisi, lewati."; exit 0; fi
+          (cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/CekMotor-sim.zip" CekMotor.app)
+          # Kunci aplikasi Appetize disimpan di branch preview supaya link-nya tetap sama.
+          KEY=$(curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/preview/appetize.json" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("publicKey",""))' 2>/dev/null || true)
+          URL="https://api.appetize.io/v1/apps"
+          if [ -n "$KEY" ]; then URL="$URL/$KEY"; fi
+          echo "Unggah ke $URL"
+          curl -sS -X POST "$URL" -H "X-API-KEY: $APPETIZE_API_TOKEN" \
+            -F "file=@CekMotor-sim.zip" -F "platform=ios" -F "note=CekMotor ${{ github.sha }}" > appetize.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("appetize.json"))
+          key = d.get("publicKey") or d.get("buildId") or ""
+          if not key:
+              print(d); raise SystemExit("Upload Appetize gagal")
+          url = d.get("publicURL") or f"https://appetize.io/app/{key}"
+          json.dump({"publicKey": key, "publicURL": url}, open("shots/appetize.json", "w"), indent=2)
+          open("shots/README.md", "w").write(f"# Preview CekMotor\n\nBuka aplikasi di browser: {url}\n")
+          print("Preview interaktif:", url)
+          PY
+
       - name: Simpan screenshot ke branch "preview"
         run: |
           cd shots
