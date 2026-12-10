@@ -65,5 +65,5 @@ struct CekMotorApp: App {
 @Observable
 final class Router {
     enum Tab: Hashable { case vehicle, trips, history, settings }
-    var tab: Tab = .vehicle
+    var tab: Tab = DemoMode.tab ?? .vehicle
 }

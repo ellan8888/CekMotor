@@ -9,7 +9,7 @@ struct VehicleHomeView: View {
     enum Segment: String, CaseIterable { case components = "Komponen", maintenance = "Perawatan" }
 
     @State private var segment: Segment = .components
-    @State private var xray = false
+    @State private var xray = DemoMode.xray
     @State private var selected: TrackedComponent?
     @State private var showOdometer = false
     @State private var showService = false
@@ -38,7 +38,7 @@ struct VehicleHomeView: View {
                     if !attention.isEmpty {
                         attentionCard(Array(attention.prefix(3)), total: attention.count)
                     }
-                    segmentBar
+                    segmentBar.id("components")
                     switch segment {
                     case .components:
                         ComponentGrid(record: record, estimates: estimates) { c in
@@ -53,6 +53,13 @@ struct VehicleHomeView: View {
                 .padding(.bottom, 30)
             }
             .background(Theme.background.ignoresSafeArea())
+            .onAppear {
+                guard DemoMode.isOn else { return }
+                if let key = DemoMode.selectKey { selected = record.components.first { $0.key == key } }
+                if DemoMode.scrollToComponents {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo("components", anchor: .top) }
+                }
+            }
         }
         .sheet(item: $selected) { c in
             ComponentDetailView(componentID: c.id)

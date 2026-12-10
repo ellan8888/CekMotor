@@ -235,7 +235,7 @@ struct ServiceListView: View {
 
 struct HistoryView: View {
     @Environment(AppModel.self) private var model
-    @State private var filter = 0
+    @State private var filter = DemoMode.stats ? 1 : 0
 
     var body: some View {
         NavigationStack {

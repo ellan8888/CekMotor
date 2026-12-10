@@ -17,7 +17,15 @@ final class AppModel {
     let store: GarageFileStore
     private var saveTask: Task<Void, Never>?
 
-    init(store: GarageFileStore = GarageFileStore(directory: AppGroup.dataDirectory)) {
+    init(store: GarageFileStore? = nil) {
+        Preferences.migrateIfNeeded()
+        if DemoMode.isOn {
+            let demoStore = GarageFileStore(directory: DemoMode.directory)
+            self.store = demoStore
+            garage = DemoMode.seed(into: demoStore)
+            return
+        }
+        let store = store ?? GarageFileStore(directory: AppGroup.dataDirectory)
         self.store = store
         do {
             garage = try store.loadGarage()
@@ -25,7 +33,6 @@ final class AppModel {
             garage = Garage()
             loadError = error.localizedDescription
         }
-        Preferences.migrateIfNeeded()
     }
 
     // MARK: Akses cepat

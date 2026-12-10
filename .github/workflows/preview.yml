@@ -1,0 +1,79 @@
+name: Preview tampilan (Simulator)
+
+# Menjalankan CekMotor di Simulator iPhone dengan data contoh, lalu memotret setiap layar.
+# Hasilnya diunggah sebagai artifact "screenshots".
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build untuk Simulator
+        run: |
+          xcodebuild -project CekMotor.xcodeproj -scheme CekMotor \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            build > build.log 2>&1 || { grep -E "error:" -A4 build.log | head -200; tail -40 build.log; exit 1; }
+
+      - name: Nyalakan Simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          cands = [x for rt, devs in d.items() if "iOS" in rt for x in devs]
+          for name in ["iPhone 16 Pro", "iPhone 16", "iPhone 15 Pro"]:
+              hit = [x for x in cands if x["name"] == name]
+              if hit:
+                  print(hit[-1]["udid"]); break
+          ')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl status_bar "$UDID" override --time "19:51" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/CekMotor.app
+
+      - name: Ambil screenshot
+        run: |
+          mkdir -p shots
+          shot() {
+            name=$1; shift
+            xcrun simctl terminate "$UDID" com.ellan8888.cekmotor >/dev/null 2>&1 || true
+            xcrun simctl launch "$UDID" com.ellan8888.cekmotor -CMDemo "$@" >/dev/null
+            sleep 12
+            xcrun simctl io "$UDID" screenshot "shots/$name.png" >/dev/null
+            echo "ok $name"
+          }
+          shot 01-kendaraan
+          shot 02-xray -CMXray
+          shot 03-detail-oli -CMSelect oli_mesin
+          shot 04-detail-cvt -CMSelect servis_cvt
+          shot 05-daftar-komponen -CMScroll
+          shot 06-perjalanan -CMTab trips
+          shot 07-detail-perjalanan -CMTab trips -CMTrip
+          shot 08-riwayat -CMTab history
+          shot 09-statistik -CMTab history -CMStats
+          shot 10-pengaturan -CMTab settings
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: |
+            shots
+            build.log

@@ -7,9 +7,10 @@ struct TripsView: View {
     @Environment(AppModel.self) private var model
     @Environment(TripRecorder.self) private var recorder
     @State private var showAutoInfo = false
+    @State private var path: [TripSummary] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 18) {
                     RecordPanel()
@@ -31,6 +32,9 @@ struct TripsView: View {
             .navigationTitle("Perjalanan")
             .navigationDestination(for: TripSummary.self) { TripDetailView(trip: $0) }
             .sheet(isPresented: $showAutoInfo) { AutoTrackSheet().presentationDetents([.medium, .large]) }
+            .onAppear {
+                if DemoMode.openTrip, path.isEmpty, let first = model.garage.trips.first { path = [first] }
+            }
         }
     }
 
