@@ -57,6 +57,8 @@ jobs:
       - name: SideStore/AltStore source
         run: |
           SIZE=$(stat -f%z CekMotor.ipa)
+          # Catatan rilis = judul commit terakhir (tanda kutip dibuang supaya JSON tetap valid)
+          NOTES=$(git log -1 --pretty=%s | tr -d '"\\')
           DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           BASE="https://github.com/${{ github.repository }}/releases/download/latest"
           ICON="https://raw.githubusercontent.com/${{ github.repository }}/main/CekMotor/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
@@ -76,6 +78,7 @@ jobs:
                     "version": "$VERSION",
                     "buildVersion": "${{ github.run_number }}",
                     "date": "$DATE",
+                    "localizedDescription": "$NOTES",
                     "downloadURL": "$BASE/CekMotor.ipa",
                     "size": $SIZE,
                     "minOSVersion": "17.0"
