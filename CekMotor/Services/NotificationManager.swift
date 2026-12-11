@@ -21,13 +21,21 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         let no = UNNotificationAction(identifier: Self.actionNo, title: "Bukan", options: [.destructive])
         let category = UNNotificationCategory(identifier: Self.categoryID, actions: [yes, no], intentIdentifiers: [],
                                               options: [.customDismissAction])
-        center.setNotificationCategories([category])
+        let log = UNNotificationAction(identifier: ServiceReminderScheduler.actionLog, title: "Catat servis",
+                                       options: [.foreground])
+        let service = UNNotificationCategory(identifier: ServiceReminderScheduler.categoryID, actions: [log],
+                                             intentIdentifiers: [], options: [])
+        center.setNotificationCategories([category, service])
     }
 
-    func requestPermissionIfNeeded() {
+    /// Minta izin notifikasi sekali. `granted` dipanggil di main thread setelah pengguna menjawab.
+    func requestPermissionIfNeeded(granted: (@MainActor () -> Void)? = nil) {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             guard settings.authorizationStatus == .notDetermined else { return }
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in
+                guard ok, let granted else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { granted() } }
+            }
         }
     }
 
@@ -59,6 +67,20 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
+        if response.notification.request.content.categoryIdentifier == ServiceReminderScheduler.categoryID {
+            let componentID = (info["componentID"] as? String).flatMap(UUID.init(uuidString:))
+            let vehicleID = (info["vehicleID"] as? String).flatMap(UUID.init(uuidString:))
+            let wantsLog = response.actionIdentifier == ServiceReminderScheduler.actionLog
+            Task { @MainActor in
+                if let vehicleID { self.model?.select(vehicleID: vehicleID) }
+                if let router = Router.shared, let componentID {
+                    router.tab = .vehicle
+                    if wantsLog { router.logServiceComponentID = componentID } else { router.focusComponentID = componentID }
+                }
+                completionHandler()
+            }
+            return
+        }
         guard let raw = info["tripID"] as? String, let id = UUID(uuidString: raw) else {
             completionHandler()
             return

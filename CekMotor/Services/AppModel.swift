@@ -103,6 +103,7 @@ final class AppModel {
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
+        ServiceReminderScheduler.shared.reschedule(garage, estimator: settings)
     }
 
     // MARK: Konfirmasi perjalanan otomatis
@@ -177,6 +178,9 @@ enum Preferences {
             Key.liveActivityEnabled: true,
             Key.confirmAutoTrips: true,
             Key.autoConfirmAfterDays: 3,
+            Key.remindersEnabled: true,
+            Key.remindersImportantOnly: false,
+            Key.reminderMinuteOfDay: 8 * 60,
         ])
     }
 
@@ -186,6 +190,9 @@ enum Preferences {
         static let liveActivityEnabled = "liveActivityEnabled"
         static let confirmAutoTrips = "confirmAutoTrips"
         static let autoConfirmAfterDays = "autoConfirmAfterDays"
+        static let remindersEnabled = "remindersEnabled"
+        static let remindersImportantOnly = "remindersImportantOnly"
+        static let reminderMinuteOfDay = "reminderMinuteOfDay"
         static let backupCode = "backupCode"
         static let lastBackupAt = "lastBackupAt"
         static let lastAutoBackupAttempt = "lastAutoBackupAttempt"

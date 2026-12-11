@@ -156,6 +156,55 @@ final class GarageTests: XCTestCase {
         XCTAssertFalse(g.refreshCatalogPartTags())
     }
 
+    func testReminderPlanner() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Jakarta")!
+        // Kamis 10 Des 2026 14.00 WIB
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 14))!
+        var v = Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#A8232B", odometerKm: 70_000, manualDailyKm: 25,
+                        createdAt: now.addingTimeInterval(-100 * 86_400))
+        v.odometerLog = [OdometerReading(date: now, km: 70_000, source: .manual)]
+        var record = VehicleRecord(vehicle: v, components: ComponentCatalog.defaultComponents(for: .nmaxOld))
+        func set(_ key: String, odo: Double?, daysAgo: Double) {
+            let i = record.components.firstIndex { $0.key == key }!
+            record.components[i].lastServiceOdometerKm = odo
+            record.components[i].lastServiceDate = now.addingTimeInterval(-daysAgo * 86_400)
+        }
+        set("oli_mesin", odo: 67_750, daysAgo: 20)     // sisa 250 km → periksa segera
+        set("servis_cvt", odo: 69_000, daysAgo: 20)    // aman
+        set("aki", odo: nil, daysAgo: 800)             // lewat jadwal (24 bulan)
+
+        let plan = ReminderPlanner.plan(for: record, now: now, alreadyNotified: [], calendar: cal)
+        let oil = record.components.first { $0.key == "oli_mesin" }!.id
+        let cvt = record.components.first { $0.key == "servis_cvt" }!.id
+        let aki = record.components.first { $0.key == "aki" }!.id
+
+        // Oli: diingatkan sebentar lagi (jam wajar), lalu saat jatuh tempo.
+        let oilSoon = plan.first { $0.componentID == oil && $0.stage == .soon }!
+        XCTAssertEqual(oilSoon.fireDate.timeIntervalSince(now), 60, accuracy: 1)
+        XCTAssertTrue(plan.contains { $0.componentID == oil && $0.stage == .overdue })
+        // CVT: dijadwalkan di masa depan pada jam 08.00
+        let cvtSoon = plan.first { $0.componentID == cvt && $0.stage == .soon }!
+        XCTAssertGreaterThan(cvtSoon.fireDate, now)
+        XCTAssertEqual(cal.component(.hour, from: cvtSoon.fireDate), 8)
+        // Aki: lewat jadwal → satu pengingat segera saja
+        XCTAssertEqual(plan.filter { $0.componentID == aki }.count, 1)
+        // Komponen tanpa data (filter udara) tidak diingatkan
+        let filter = record.components.first { $0.key == "filter_udara" }!.id
+        XCTAssertFalse(plan.contains { $0.componentID == filter })
+
+        // Sudah diingatkan → tidak diulang
+        let again = ReminderPlanner.plan(for: record, now: now, alreadyNotified: [oilSoon.logKey], calendar: cal)
+        XCTAssertFalse(again.contains { $0.componentID == oil && $0.stage == .soon })
+
+        // Malam hari → ditunda ke 08.00 besok
+        let night = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 22, minute: 30))!
+        let p2 = ReminderPlanner.plan(for: record, now: night, alreadyNotified: [], calendar: cal)
+        let n = p2.first { $0.componentID == oil && $0.stage == .soon }!
+        XCTAssertEqual(cal.component(.day, from: n.fireDate), 11)
+        XCTAssertEqual(cal.component(.hour, from: n.fireDate), 8)
+    }
+
     func testDecisionQueue() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

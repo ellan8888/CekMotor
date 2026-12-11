@@ -24,6 +24,9 @@ struct CekMotorApp: App {
             switch phase {
             case .active:
                 model.applyPendingDecisions()
+        if model.hasVehicle && !DemoMode.isOn {
+            NotificationManager.shared.requestPermissionIfNeeded { [model] in model.refreshWidgets() }
+        }
                 model.refreshWidgets()
                 Task { await AutoBackup.runIfDue(model: model) }
             case .background:
@@ -85,5 +88,9 @@ struct CekMotorApp: App {
 final class Router {
     enum Tab: Hashable { case vehicle, trips, history, settings }
     static weak var shared: Router?
+    /// Diisi dari notifikasi pengingat: tunjuk komponen ini di model 3D.
+    var focusComponentID: UUID?
+    /// Diisi dari tombol "Catat servis" di notifikasi: buka form servis untuk komponen ini.
+    var logServiceComponentID: UUID?
     var tab: Tab = DemoMode.tab ?? .vehicle
 }

@@ -148,5 +148,6 @@ struct OnboardingView: View {
                               plate: plate.trimmingCharacters(in: .whitespaces), year: year, odometerKm: odometer ?? 0)
         model.mutate { $0.addVehicle(vehicle) }
         model.saveNow()
+        NotificationManager.shared.requestPermissionIfNeeded { [model] in model.refreshWidgets() }
     }
 }

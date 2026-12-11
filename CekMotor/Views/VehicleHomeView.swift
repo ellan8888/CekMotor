@@ -17,6 +17,7 @@ struct VehicleHomeView: View {
     @State private var anchorStore = SceneAnchorStore()
     @State private var showOdometer = false
     @State private var showService = false
+    @State private var servicePreselected: [UUID] = []
     @State private var showAddVehicle = false
     @State private var showAutoTrackInfo = false
 
@@ -56,7 +57,27 @@ struct VehicleHomeView: View {
                 .padding(.bottom, 30)
             }
             .background(Theme.background.ignoresSafeArea())
+            .onChange(of: router.focusComponentID) { _, id in
+                guard let id, let c = record.components.first(where: { $0.id == id }) else { return }
+                router.focusComponentID = nil
+                focus(c, proxy: proxy)
+            }
+            .onChange(of: router.logServiceComponentID) { _, id in
+                guard let id else { return }
+                router.logServiceComponentID = nil
+                servicePreselected = [id]
+                showService = true
+            }
             .onAppear {
+                if let id = router.focusComponentID, let c = record.components.first(where: { $0.id == id }) {
+                    router.focusComponentID = nil
+                    focus(c, proxy: proxy)
+                }
+                if let id = router.logServiceComponentID {
+                    router.logServiceComponentID = nil
+                    servicePreselected = [id]
+                    showService = true
+                }
                 guard DemoMode.isOn else { return }
                 if let key = DemoMode.selectKey {
                     let c = record.components.first { $0.key == key }
@@ -75,7 +96,9 @@ struct VehicleHomeView: View {
                 .presentationCornerRadius(28)
         }
         .sheet(isPresented: $showOdometer) { OdometerSheet(record: record).presentationDetents([.height(380)]) }
-        .sheet(isPresented: $showService) { ServiceFormView(vehicleID: record.id, preselected: []) }
+        .sheet(isPresented: $showService, onDismiss: { servicePreselected = [] }) {
+            ServiceFormView(vehicleID: record.id, preselected: servicePreselected)
+        }
         .sheet(isPresented: $showAddVehicle) { VehicleEditView(existing: nil) }
         .sheet(isPresented: $showAutoTrackInfo) { AutoTrackSheet().presentationDetents([.medium]) }
     }

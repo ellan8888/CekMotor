@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 import MotorCore
 
 struct SettingsView: View {
@@ -9,6 +10,11 @@ struct SettingsView: View {
     @AppStorage(Preferences.Key.liveActivityEnabled) private var liveActivityEnabled = true
     @AppStorage(Preferences.Key.confirmAutoTrips) private var confirmAutoTrips = true
     @AppStorage(Preferences.Key.autoConfirmAfterDays) private var autoConfirmAfterDays = 3
+    @AppStorage(Preferences.Key.remindersEnabled) private var remindersEnabled = true
+    @AppStorage(Preferences.Key.remindersImportantOnly) private var remindersImportantOnly = false
+    @AppStorage(Preferences.Key.reminderMinuteOfDay) private var reminderMinuteOfDay = 480
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var upcoming: [(title: String, date: Date)] = []
     @State private var editVehicle = false
     @State private var addComponent = false
     @State private var showAutoTrack = false
@@ -34,6 +40,8 @@ struct SettingsView: View {
                         Button { addComponent = true } label: { Label("Tambah komponen sendiri", systemImage: "plus.circle") }
                     }
                 }
+
+                reminderSection
 
                 Section {
                     Button { showAutoTrack = true } label: {
@@ -92,12 +100,80 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Pengaturan")
+            .task { await refreshReminderInfo() }
+            .onChange(of: remindersEnabled) { _, _ in rescheduleReminders() }
+            .onChange(of: remindersImportantOnly) { _, _ in rescheduleReminders() }
+            .onChange(of: reminderMinuteOfDay) { _, _ in rescheduleReminders() }
             .sheet(isPresented: $editVehicle) { VehicleEditView(existing: model.vehicle?.vehicle) }
             .sheet(isPresented: $addComponent) {
                 if let id = model.vehicle?.id { NewComponentView(vehicleID: id) }
             }
             .sheet(isPresented: $showAutoTrack) { AutoTrackSheet().presentationDetents([.medium, .large]) }
         }
+    }
+}
+
+extension SettingsView {
+    @ViewBuilder
+    var reminderSection: some View {
+        Section {
+            Toggle(isOn: $remindersEnabled) { Label("Pengingat servis", systemImage: "bell.badge") }
+            if remindersEnabled {
+                DatePicker(selection: reminderTime, displayedComponents: .hourAndMinute) {
+                    Label("Jam pengingat", systemImage: "clock")
+                }
+                .environment(\.locale, Fmt.locale)
+                Toggle(isOn: $remindersImportantOnly) { Label("Hanya komponen penting (★)", systemImage: "star") }
+                if notificationStatus == .denied {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: {
+                        Label("Notifikasi dimatikan, buka Pengaturan iPhone", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                } else if notificationStatus == .notDetermined {
+                    Button {
+                        NotificationManager.shared.requestPermissionIfNeeded {
+                            rescheduleReminders()
+                            Task { await refreshReminderInfo() }
+                        }
+                    } label: { Label("Izinkan notifikasi", systemImage: "bell") }
+                }
+                ForEach(upcoming.prefix(3).indices, id: \.self) { i in
+                    HStack {
+                        Text(upcoming[i].title).font(.subheadline).lineLimit(1)
+                        Spacer()
+                        Text(Fmt.date(upcoming[i].date)).font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+            }
+        } header: {
+            Text("Pengingat")
+        } footer: {
+            Text("CekMotor mengirim notifikasi saat komponen mulai perlu dicek dan saat lewat jadwal (diulang tiap minggu sampai servisnya dicatat). Pengingat malam hari ditunda ke jam pengingat besok paginya. Tekan lama notifikasinya untuk langsung mencatat servis.")
+        }
+    }
+
+    private var reminderTime: Binding<Date> {
+        Binding {
+            Calendar.current.date(bySettingHour: reminderMinuteOfDay / 60, minute: reminderMinuteOfDay % 60, second: 0, of: Date()) ?? Date()
+        } set: { d in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+            reminderMinuteOfDay = (c.hour ?? 8) * 60 + (c.minute ?? 0)
+        }
+    }
+
+    func rescheduleReminders() {
+        ServiceReminderScheduler.shared.reschedule(model.garage, estimator: model.settings)
+        Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await refreshReminderInfo()
+        }
+    }
+
+    func refreshReminderInfo() async {
+        notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        upcoming = await ServiceReminderScheduler.shared.upcoming()
     }
 }
 
