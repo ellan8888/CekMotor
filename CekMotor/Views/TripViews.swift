@@ -489,7 +489,7 @@ struct AutoTrackSheet: View {
                     }
                 }
                 Section("Catatan") {
-                    Text("• iPhone memakai mode hemat saat diam, jadi baterai aman.\n• Kalau aplikasi ditutup paksa (diusap dari daftar aplikasi), iOS berhenti membangunkannya. Biarkan saja di latar belakang.\n• Perjalanan di bawah 300 m tidak disimpan.")
+                    Text("• iPhone memakai mode hemat saat diam, jadi baterai aman.\n• Jangan tutup paksa aplikasi (diusap dari daftar aplikasi): iOS berhenti membangunkannya sampai CekMotor dibuka lagi. Tinggalkan saja di latar belakang; aplikasi yang ditutup sendiri oleh iOS tetap dibangunkan.\n• Perjalanan di bawah 300 m tidak disimpan.")
                         .font(.footnote)
                 }
             }

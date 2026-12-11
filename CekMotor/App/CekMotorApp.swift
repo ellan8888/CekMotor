@@ -4,10 +4,24 @@ import MotorCore
 @main
 struct CekMotorApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = AppModel()
-    @State private var recorder = TripRecorder()
-    @State private var router = Router()
+    @State private var model: AppModel
+    @State private var recorder: TripRecorder
+    @State private var router: Router
     @Environment(\.scenePhase) private var scenePhase
+
+    /// Dirangkai di sini (bukan di onAppear) karena iOS bisa menghidupkan aplikasi di latar
+    /// belakang (mis. motor mulai jalan setelah aplikasi ditutup paksa) tanpa pernah
+    /// menampilkan layar. Pada peluncuran seperti itu onAppear tidak terpanggil, padahal
+    /// perekam perjalanan butuh data kendaraan dan tempat menyimpan hasilnya.
+    init() {
+        let model = AppModel()
+        let recorder = TripRecorder()
+        let router = Router()
+        _model = State(initialValue: model)
+        _recorder = State(initialValue: recorder)
+        _router = State(initialValue: router)
+        Self.wire(model: model, recorder: recorder, router: router)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -17,7 +31,6 @@ struct CekMotorApp: App {
                 .environment(router)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
-                .onAppear(perform: wire)
                 .onOpenURL(perform: handle(url:))
         }
         .onChange(of: scenePhase) { _, phase in
@@ -37,7 +50,8 @@ struct CekMotorApp: App {
         }
     }
 
-    private func wire() {
+    @MainActor
+    private static func wire(model: AppModel, recorder: TripRecorder, router: Router) {
         guard recorder.onFinish == nil else { return }
         recorder.vehicleProvider = { [model] in model.vehicle }
         Router.shared = router

@@ -55,6 +55,8 @@ final class TripRecorder: NSObject {
     @ObservationIgnored private var lastActivityUpdate = Date.distantPast
     private static let parkingRegionID = "cekmotor.parkir"
     private static let probeTimeout: TimeInterval = 4 * 60
+    /// Batas jeda untuk melanjutkan perjalanan yang terputus (lebih lama = dianggap perjalanan baru).
+    private static let resumeWindow: TimeInterval = 10 * 60
 
     private var activeTripURL: URL { AppGroup.dataDirectory.appendingPathComponent("active-trip.json") }
 
@@ -314,6 +316,17 @@ final class TripRecorder: NSObject {
     private func recoverInterruptedTrip() {
         guard let data = try? Data(contentsOf: activeTripURL),
               let active = try? CoderFactory.decoder().decode(ActiveTrip.self, from: data) else { return }
+        // Ditutup paksa di tengah jalan lalu iOS menghidupkan lagi aplikasi tak lama kemudian
+        // (biasanya beberapa ratus meter kemudian): lanjutkan perjalanan yang sama, jangan dipecah dua.
+        let lastAt = active.points.last?.timestamp ?? active.startedAt
+        let canResume = active.origin == .manual || autoEnabled
+        if canResume, Date().timeIntervalSince(lastAt) <= Self.resumeWindow, !active.points.isEmpty {
+            beginRecording(origin: active.origin, seed: active.points, at: lastAt)
+            detector.forceDriving(at: lastAt)
+            startedAt = active.startedAt
+            lastMessage = "Perekaman dilanjutkan setelah aplikasi sempat tertutup."
+            return
+        }
         try? FileManager.default.removeItem(at: activeTripURL)
         let stats = TripProcessor.stats(for: active.points)
         guard stats.distanceKm >= 0.3, let v = vehicleProvider?() else { return }
