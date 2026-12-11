@@ -85,6 +85,30 @@ public enum Fmt {
         return "± \(decimal(Double(d) / 365, digits: 1)) tahun"
     }
 
+    /// Interval singkat: "2.500 km · 3 bln", "24 bln" → "2 thn". Nil kalau tanpa jadwal.
+    public static func interval(_ c: TrackedComponent) -> String? {
+        var parts: [String] = []
+        if let km = c.intervalKm, km > 0 { parts.append(Fmt.km(km)) }
+        if let m = c.intervalMonths, m > 0 {
+            parts.append(m % 12 == 0 ? "\(m / 12) thn" : "\(m) bln")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Kata kerja perawatan komponen: "Ganti", "Servis", "Bersihkan".
+    public static func serviceVerb(_ c: TrackedComponent) -> String {
+        switch c.key {
+        case "servis_cvt": return "Servis"
+        case "throttle_body": return "Bersihkan"
+        default: return "Ganti"
+        }
+    }
+
+    /// "Ganti tiap 2.500 km · 3 bln"
+    public static func intervalLine(_ c: TrackedComponent) -> String? {
+        interval(c).map { "\(serviceVerb(c)) tiap \($0)" }
+    }
+
     /// Keterangan singkat untuk satu komponen.
     public static func estimateDetail(_ e: ComponentEstimate) -> String {
         switch e.status {

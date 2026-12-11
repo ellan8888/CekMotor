@@ -63,10 +63,24 @@ struct ComponentCard: View {
                     Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow.opacity(0.8))
                 }
             }
-            Text(component.name)
-                .font(.headline)
-                .lineLimit(2, reservesSpace: true)
-                .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(component.name)
+                    .font(.headline)
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
+                // Interval servis langsung terlihat tanpa membuka detail.
+                Label {
+                    Text(Fmt.intervalLine(component) ?? "Tanpa jadwal tetap")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                } icon: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.72))
+                .labelStyle(TightLabelStyle())
+            }
             LifeBar(fraction: estimate?.lifeFraction, status: status)
             Text(estimate.map(Fmt.estimateDetail) ?? "")
                 .font(.caption)
@@ -77,6 +91,16 @@ struct ComponentCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(radius: 22)
         .contentShape(Rectangle())
+    }
+}
+
+/// Label dengan jarak ikon-teks yang rapat.
+struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon
+            configuration.title
+        }
     }
 }
 

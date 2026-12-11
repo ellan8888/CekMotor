@@ -247,6 +247,12 @@ final class GarageTests: XCTestCase {
         XCTAssertEqual(Fmt.tripDistance(12.44), "12,4 km")
         XCTAssertEqual(Fmt.rupiah(65_000), "Rp65.000")
         XCTAssertEqual(Fmt.duration(3_900), "1 j 05 m")
+        let oil = ComponentCatalog.template(forKey: "oli_mesin", model: .nmaxOld)!.makeComponent()
+        XCTAssertEqual(Fmt.intervalLine(oil), "Ganti tiap 2.500 km · 3 bln")
+        let aki = ComponentCatalog.template(forKey: "aki", model: .nmaxOld)!.makeComponent()
+        XCTAssertEqual(Fmt.intervalLine(aki), "Ganti tiap 2 thn")
+        let cvt = ComponentCatalog.template(forKey: "servis_cvt", model: .nmaxOld)!.makeComponent()
+        XCTAssertEqual(Fmt.intervalLine(cvt), "Servis tiap 8.000 km · 6 bln")
     }
 }
 

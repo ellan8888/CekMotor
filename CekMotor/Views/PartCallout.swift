@@ -84,6 +84,14 @@ struct PartCallout: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Tutup")
             }
+            if let line = Fmt.intervalLine(component) {
+                Label(line, systemImage: "arrow.triangle.2.circlepath")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .labelStyle(TightLabelStyle())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
             if let estimate {
                 LifeBar(fraction: estimate.lifeFraction, status: status)
                 Text(Fmt.estimateDetail(estimate))
