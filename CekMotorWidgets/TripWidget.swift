@@ -100,6 +100,8 @@ struct TripProvider: TimelineProvider {
 
 enum MapLayout {
     static let pad: CGFloat = 14
+    /// Widget kecil: peta di bagian atas, angka & tombol di bawahnya (tidak menimpa logo Peta).
+    static let smallMapFraction: CGFloat = 0.56
 
     /// Ukuran bidang peta per ukuran widget (dipakai saat membuat gambar peta).
     static func mapSize(_ family: WidgetFamily, _ display: CGSize) -> CGSize {
@@ -107,7 +109,7 @@ enum MapLayout {
         switch family {
         case .systemMedium: return CGSize(width: d.width * 0.47, height: d.height)
         case .systemLarge: return CGSize(width: d.width - pad * 2, height: d.height * 0.5)
-        default: return d
+        default: return CGSize(width: d.width, height: (d.height * smallMapFraction).rounded())
         }
     }
 }
@@ -278,30 +280,45 @@ struct TripWidgetView: View {
                 mapView(card)
                     .frame(width: MapLayout.mapSize(.systemMedium, geo.size).width, height: geo.size.height)
                     .overlay(alignment: .leading) {
-                        LinearGradient(colors: [Color(hex: "#0C0C0F"), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 18)
+                        LinearGradient(stops: [.init(color: Color(hex: "#0C0C0F"), location: 0),
+                                               .init(color: Color(hex: "#0C0C0F").opacity(0.6), location: 0.35),
+                                               .init(color: .clear, location: 1)],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 44)
                     }
             }
         }
     }
 
-    // Kecil: peta penuh, angka & tombol di atasnya.
+    // Kecil: peta di atas (judul di atasnya), angka & tombol di bawah.
     private func small(_ card: WidgetSnapshot.TripCard) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            mapView(card)
-            LinearGradient(colors: [.clear, Color.black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
-            LinearGradient(colors: [Color.black.opacity(0.6), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35))
-            VStack(alignment: .leading, spacing: 4) {
-                header(card, short: true)
-                Spacer(minLength: 0)
-                distance(card, size: 22)
-                if card.isPending {
-                    answerRow(card, compact: true)
-                } else {
-                    Text(dayLabel(card.startedAt)).font(.caption2).foregroundStyle(.secondary)
+        GeometryReader { geo in
+            VStack(alignment: .leading, spacing: 0) {
+                mapView(card)
+                    .frame(height: MapLayout.mapSize(.systemSmall, geo.size).height)
+                    .overlay(alignment: .top) {
+                        LinearGradient(colors: [Color.black.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 40)
+                    }
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(colors: [.clear, Color(hex: "#0C0C0F")], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 12)
+                    }
+                    .overlay(alignment: .topLeading) {
+                        header(card, short: true).padding(.horizontal, 11).padding(.top, 10)
+                    }
+                VStack(alignment: .leading, spacing: 5) {
+                    distance(card, size: 20)
+                    if card.isPending {
+                        answerRow(card, compact: true)
+                    } else {
+                        Text(dayLabel(card.startedAt)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
+                .padding(.horizontal, 11)
+                .padding(.bottom, 10)
+                .frame(maxHeight: .infinity, alignment: .bottom)
             }
-            .padding(12)
         }
     }
 
