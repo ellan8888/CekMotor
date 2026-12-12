@@ -223,7 +223,8 @@ final class GarageTests: XCTestCase {
             rides.append(t)
             g.addTrip(t, addToOdometer: false)
         }
-        let pending = TripSummary(vehicleID: id, startedAt: now.addingTimeInterval(-60), endedAt: now,
+        // Yang menunggu jawaban selalu perjalanan paling baru.
+        let pending = TripSummary(vehicleID: id, startedAt: now.addingTimeInterval(60), endedAt: now.addingTimeInterval(600),
                                   distanceKm: 3, movingSeconds: 200, maxSpeedKmh: 40, origin: .automatic, addedToOdometer: false)
         g.addPendingTrip(pending)
         var snap = WidgetSnapshot.make(from: g.vehicles[0], pendingTrips: g.trips)
