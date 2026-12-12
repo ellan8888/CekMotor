@@ -54,7 +54,8 @@ struct WidgetGalleryView: View {
         var out: [Tile] = []
         for (id, family, size, s) in specs {
             guard let card = s.featuredTrip else { continue }
-            let map = await RouteMapRenderer.map(for: card, size: MapLayout.mapSize(family, size))
+            let map = await RouteMapRenderer.map(for: card, size: MapLayout.mapSize(family, size),
+                                                 topReserve: MapLayout.topReserve(family))
             out.append(Tile(id: id, family: family, size: size,
                             entry: TripEntry(date: Date(), snapshot: s, card: card, map: map, isPlaceholder: false)))
         }

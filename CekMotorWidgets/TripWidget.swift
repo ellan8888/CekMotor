@@ -43,7 +43,8 @@ struct TripProvider: TimelineProvider {
     func placeholder(in context: Context) -> TripEntry {
         let card = Self.sampleCard
         return TripEntry(date: Date(), snapshot: .placeholder, card: card,
-                         map: RouteMapRenderer.fallback(for: card.route, size: MapLayout.mapSize(context.family, context.displaySize)),
+                         map: RouteMapRenderer.fallback(for: card.route, size: MapLayout.mapSize(context.family, context.displaySize),
+                                                        topReserve: MapLayout.topReserve(context.family)),
                          isPlaceholder: true)
     }
 
@@ -71,7 +72,7 @@ struct TripProvider: TimelineProvider {
         var map: RouteMap?
         if let card, card.route.count > 1 {
             let size = MapLayout.mapSize(context.family, context.displaySize)
-            map = await RouteMapRenderer.map(for: card, size: size)
+            map = await RouteMapRenderer.map(for: card, size: size, topReserve: MapLayout.topReserve(context.family))
         }
         RouteMapRenderer.prune(keeping: Set((snap?.tripCards ?? []).map(\.id)))
         return TripEntry(date: Date(), snapshot: snap, card: card, map: map, isPlaceholder: false)
@@ -103,6 +104,11 @@ enum MapLayout {
     /// Widget kecil: peta di bagian atas, angka & tombol di bawahnya (tidak menimpa logo Peta).
     static let smallMapFraction: CGFloat = 0.56
 
+    /// Bagian atas peta yang tertutup judul (jejak digeser ke bawahnya).
+    static func topReserve(_ family: WidgetFamily) -> CGFloat {
+        family == .systemSmall ? 0.32 : 0
+    }
+
     /// Ukuran bidang peta per ukuran widget (dipakai saat membuat gambar peta).
     static func mapSize(_ family: WidgetFamily, _ display: CGSize) -> CGSize {
         let d = CGSize(width: max(display.width, 100), height: max(display.height, 100))
@@ -125,8 +131,8 @@ enum RouteMapRenderer {
 
     private struct CachedPoints: Codable { var aspect: Double; var xs: [Double]; var ys: [Double] }
 
-    static func map(for card: WidgetSnapshot.TripCard, size: CGSize) async -> RouteMap {
-        let key = "\(card.id.uuidString)-\(Int(size.width))x\(Int(size.height))-\(card.route.count)"
+    static func map(for card: WidgetSnapshot.TripCard, size: CGSize, topReserve: CGFloat = 0) async -> RouteMap {
+        let key = "\(card.id.uuidString)-\(Int(size.width))x\(Int(size.height))-\(card.route.count)-t\(Int(topReserve * 100))"
         let png = cacheDir.appendingPathComponent(key + ".png")
         let json = cacheDir.appendingPathComponent(key + ".json")
         let speeds = card.route.map(\.kmh)
@@ -138,7 +144,7 @@ enum RouteMapRenderer {
             return RouteMap(image: image, aspect: CGFloat(cached.aspect), points: pts, speeds: speeds)
         }
 
-        let frame = RouteFrame(route: card.route, aspect: size.width / size.height)
+        let frame = RouteFrame(route: card.route, aspect: size.width / size.height, topReserve: topReserve)
         guard let shot = await snapshot(frame.rect, size: size) else {
             return RouteMap(image: nil, aspect: size.width / size.height, points: frame.normalized, speeds: speeds)
         }
@@ -155,8 +161,8 @@ enum RouteMapRenderer {
     }
 
     /// Tanpa gambar peta (galeri widget / offline): jejak di atas latar kisi.
-    static func fallback(for route: [WidgetSnapshot.RoutePoint], size: CGSize) -> RouteMap {
-        let frame = RouteFrame(route: route, aspect: size.width / size.height)
+    static func fallback(for route: [WidgetSnapshot.RoutePoint], size: CGSize, topReserve: CGFloat = 0) -> RouteMap {
+        let frame = RouteFrame(route: route, aspect: size.width / size.height, topReserve: topReserve)
         return RouteMap(image: nil, aspect: size.width / size.height, points: frame.normalized, speeds: route.map(\.kmh))
     }
 
@@ -198,7 +204,8 @@ struct RouteFrame {
     let rect: MKMapRect
     let normalized: [CGPoint]
 
-    init(route: [WidgetSnapshot.RoutePoint], aspect: CGFloat) {
+    /// - topReserve: bagian atas bingkai (0...0.6) yang dibiarkan kosong, mis. tertutup judul.
+    init(route: [WidgetSnapshot.RoutePoint], aspect: CGFloat, topReserve: CGFloat = 0) {
         let mps = route.map { MKMapPoint(CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)) }
         var minX = mps.map(\.x).min() ?? 0, maxX = mps.map(\.x).max() ?? 0
         var minY = mps.map(\.y).min() ?? 0, maxY = mps.map(\.y).max() ?? 0
@@ -206,8 +213,16 @@ struct RouteFrame {
         let lat = route.first?.lat ?? 0
         let minSpan = 500 * MKMapPointsPerMeterAtLatitude(lat)
         var w = max(maxX - minX, minSpan), h = max(maxY - minY, minSpan)
-        let cx = (minX + maxX) / 2, cy = (minY + maxY) / 2
+        let cx = (minX + maxX) / 2
+        var cy = (minY + maxY) / 2
         w *= 1.35; h *= 1.35 // ruang di tepi untuk titik awal/akhir
+        // Ruang kosong di atas: bingkai diperbesar ke atas, jejak tetap di bagian bawahnya.
+        let reserve = Double(min(max(topReserve, 0), 0.6))
+        if reserve > 0 {
+            let total = h / (1 - reserve)
+            cy -= (total - h) / 2
+            h = total
+        }
         let a = Double(aspect)
         if w / h < a { w = h * a } else { h = w / a }
         minX = cx - w / 2; maxX = cx + w / 2; minY = cy - h / 2; maxY = cy + h / 2
@@ -299,10 +314,6 @@ struct TripWidgetView: View {
                     .overlay(alignment: .top) {
                         LinearGradient(colors: [Color.black.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom)
                             .frame(height: 40)
-                    }
-                    .overlay(alignment: .bottom) {
-                        LinearGradient(colors: [.clear, Color(hex: "#0C0C0F")], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 12)
                     }
                     .overlay(alignment: .topLeading) {
                         header(card, short: true).padding(.horizontal, 11).padding(.top, 10)
@@ -410,7 +421,8 @@ struct TripWidgetView: View {
         if let map = entry.map {
             RouteMapView(map: map)
         } else {
-            RouteMapView(map: RouteMapRenderer.fallback(for: card.route, size: CGSize(width: 300, height: 200)))
+            RouteMapView(map: RouteMapRenderer.fallback(for: card.route, size: CGSize(width: 300, height: 200),
+                                                        topReserve: MapLayout.topReserve(family)))
         }
     }
 
