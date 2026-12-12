@@ -58,16 +58,6 @@ struct StatusWidget: Widget {
     }
 }
 
-struct WidgetBackground: View {
-    var hex: String
-    var body: some View {
-        ZStack {
-            Color(hex: "#0C0C0F")
-            RadialGradient(colors: [Theme.glow.opacity(0.35), .clear], center: .topTrailing, startRadius: 5, endRadius: 180)
-        }
-    }
-}
-
 struct StatusWidgetView: View {
     @Environment(\.widgetFamily) private var family
     var entry: StatusEntry

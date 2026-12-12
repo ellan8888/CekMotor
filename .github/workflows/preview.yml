@@ -72,6 +72,7 @@ jobs:
           shot 08-riwayat -CMTab history
           shot 09-statistik -CMTab history -CMStats
           shot 10-pengaturan -CMTab settings
+          shot 11-widget-perjalanan -CMWidgets
           ls -la shots
 
       - uses: actions/upload-artifact@v4

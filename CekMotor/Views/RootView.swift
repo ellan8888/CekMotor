@@ -8,7 +8,9 @@ struct RootView: View {
     var body: some View {
         @Bindable var router = router
         Group {
-            if model.hasVehicle {
+            if DemoMode.widgetGallery {
+                WidgetGalleryView()
+            } else if model.hasVehicle {
                 TabView(selection: $router.tab) {
                     VehicleHomeView()
                         .tabItem { Label("Kendaraan", systemImage: "scooter") }

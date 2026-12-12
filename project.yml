@@ -29,6 +29,8 @@ targets:
       - path: CekMotor/Resources/Models
         buildPhase: resources
       - path: Shared
+      # Tampilan widget Perjalanan ikut dikompilasi ke aplikasi untuk halaman pratinjau widget (mode demo).
+      - path: CekMotorWidgets/TripWidget.swift
     dependencies:
       - package: MotorCore
       - target: CekMotorWidgets

@@ -10,6 +10,7 @@ import MotorCore
 ///   -CMTrip            buka detail perjalanan pertama
 ///   -CMStats           tab Riwayat langsung ke Statistik
 ///   -CMScroll          gulir tab Kendaraan ke daftar komponen
+///   -CMWidgets         halaman pratinjau widget Perjalanan
 enum DemoMode {
     static let args = ProcessInfo.processInfo.arguments
 
@@ -20,6 +21,7 @@ enum DemoMode {
     static var openTrip: Bool { args.contains("-CMTrip") }
     static var stats: Bool { args.contains("-CMStats") }
     static var scrollToComponents: Bool { args.contains("-CMScroll") }
+    static var widgetGallery: Bool { args.contains("-CMWidgets") }
 
     static func value(after flag: String) -> String? {
         guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }

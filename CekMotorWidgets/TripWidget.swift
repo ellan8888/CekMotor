@@ -217,8 +217,12 @@ struct RouteFrame {
 // MARK: - Tampilan
 
 struct TripWidgetView: View {
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetFamily) private var envFamily
     var entry: TripEntry
+    /// Untuk pratinjau di aplikasi (environment widgetFamily tidak bisa diisi di luar widget).
+    var familyOverride: WidgetFamily? = nil
+
+    private var family: WidgetFamily { familyOverride ?? envFamily }
 
     var body: some View {
         Group {
