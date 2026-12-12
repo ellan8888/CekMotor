@@ -574,7 +574,10 @@ struct TripWidgetView: View {
     private func smallFrame<Top: View, Bottom: View>(route: [WidgetSnapshot.RoutePoint], live: Bool,
                                                      @ViewBuilder top: () -> Top,
                                                      @ViewBuilder bottom: () -> Bottom) -> some View {
-        GeometryReader { geo in
+        // Dibuat di luar GeometryReader (penutupnya escaping).
+        let topView = top()
+        let bottomView = bottom()
+        return GeometryReader { geo in
             VStack(alignment: .leading, spacing: 0) {
                 mapView(route, live: live)
                     .frame(height: MapLayout.mapSize(.systemSmall, geo.size).height)
@@ -583,10 +586,10 @@ struct TripWidgetView: View {
                             .frame(height: 40)
                     }
                     .overlay(alignment: .topLeading) {
-                        top().padding(.horizontal, 11).padding(.top, 10)
+                        topView.padding(.horizontal, 11).padding(.top, 10)
                     }
                 VStack(alignment: .leading, spacing: 5) {
-                    bottom()
+                    bottomView
                 }
                 .padding(.horizontal, 11)
                 .padding(.bottom, 10)
