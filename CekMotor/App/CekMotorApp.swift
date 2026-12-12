@@ -91,6 +91,11 @@ struct CekMotorApp: App {
         case "konfirmasi":
             model.applyPendingDecisions()
             router.tab = .trips
+        case "perjalanan":
+            // Dari widget Perjalanan: cekmotor://perjalanan/<id> membuka detailnya.
+            model.applyPendingDecisions()
+            router.tab = .trips
+            router.openTripID = UUID(uuidString: url.lastPathComponent)
         default:
             break
         }
@@ -107,4 +112,6 @@ final class Router {
     /// Diisi dari tombol "Catat servis" di notifikasi: buka form servis untuk komponen ini.
     var logServiceComponentID: UUID?
     var tab: Tab = DemoMode.tab ?? .vehicle
+    /// Diisi dari widget Perjalanan: buka detail perjalanan ini.
+    var openTripID: UUID?
 }

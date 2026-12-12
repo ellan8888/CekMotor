@@ -96,7 +96,9 @@ final class AppModel {
 
     func refreshWidgets() {
         guard let record = garage.selectedVehicle else { return }
-        let snapshot = WidgetSnapshot.make(from: record, pendingTrips: garage.trips, settings: settings)
+        let store = self.store
+        let snapshot = WidgetSnapshot.make(from: record, pendingTrips: garage.trips, settings: settings,
+                                           routeFor: { store.loadTripPoints($0) })
         if let data = try? CoderFactory.encoder().encode(snapshot) {
             try? data.write(to: AppGroup.widgetSnapshotURL, options: .atomic)
         }

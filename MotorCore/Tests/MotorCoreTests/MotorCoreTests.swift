@@ -146,6 +146,49 @@ final class GarageTests: XCTestCase {
         XCTAssertEqual(snap.pendingTrips?.count, 0)
     }
 
+    func testWidgetTripCards() {
+        var g = Garage()
+        let id = g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#A8232B", odometerKm: 1_000))
+        let now = Date()
+        let old = TripSummary(vehicleID: id, startedAt: now.addingTimeInterval(-7200), endedAt: now.addingTimeInterval(-6000),
+                              distanceKm: 8, movingSeconds: 900, maxSpeedKmh: 55, origin: .manual, addedToOdometer: false)
+        let p1 = TripSummary(vehicleID: id, startedAt: now.addingTimeInterval(-900), endedAt: now,
+                             distanceKm: 10, movingSeconds: 800, maxSpeedKmh: 60, origin: .automatic, addedToOdometer: false)
+        let p2 = TripSummary(vehicleID: id, startedAt: now.addingTimeInterval(-400), endedAt: now,
+                             distanceKm: 4, movingSeconds: 300, maxSpeedKmh: 40, origin: .automatic, addedToOdometer: false)
+        g.addTrip(old, addToOdometer: true)
+        g.addPendingTrip(p1)
+        g.addPendingTrip(p2)
+        let pts = (0..<500).map { i in
+            TrackPoint(latitude: 3.5 + Double(i) * 0.0001, longitude: 98.6, timestamp: now.addingTimeInterval(Double(i)),
+                       speed: 10, horizontalAccuracy: 5)
+        }
+        var snap = WidgetSnapshot.make(from: g.vehicles[0], pendingTrips: g.trips, routeFor: { $0 == p1.id ? pts : [] })
+        XCTAssertEqual(snap.tripCards?.map(\.id), [p1.id, p2.id, old.id])
+        XCTAssertEqual(snap.featuredTrip?.id, p1.id)
+        XCTAssertEqual(snap.featuredTrip?.route.count, 160)
+        XCTAssertEqual(snap.featuredTrip?.route.first?.lat ?? 0, 3.5, accuracy: 1e-9)
+        XCTAssertEqual(snap.featuredTrip?.route.last?.lat ?? 0, 3.5 + 499 * 0.0001, accuracy: 1e-9)
+        XCTAssertEqual(snap.featuredTrip?.route[5].kmh ?? 0, 36, accuracy: 0.01)
+
+        snap.applyAnswer(tripID: p1.id, confirmed: true)
+        XCTAssertEqual(snap.featuredTrip?.id, p2.id)            // berikutnya yang menunggu
+        XCTAssertEqual(snap.odometerKm, 1_018, accuracy: 0.001)
+        snap.applyAnswer(tripID: p2.id, confirmed: false)
+        XCTAssertEqual(snap.featuredTrip?.id, p1.id)            // tinggal yang baru dikonfirmasi
+        XCTAssertEqual(snap.featuredTrip?.isPending, false)
+        XCTAssertEqual(snap.pendingTripCount, 0)
+    }
+
+    func testRouteSamplerFallbackSpeed() {
+        let t = Date()
+        let pts = [TrackPoint(latitude: 0, longitude: 0, timestamp: t, speed: -1, horizontalAccuracy: 5),
+                   TrackPoint(latitude: 0.001, longitude: 0, timestamp: t.addingTimeInterval(10), speed: -1, horizontalAccuracy: 5)]
+        let r = RouteSampler.sample(pts)
+        XCTAssertEqual(r.count, 2)
+        XCTAssertEqual(r[1].kmh, 40.03, accuracy: 0.1) // ±111 m dalam 10 dtk
+    }
+
     func testRefreshCatalogTags() {
         var g = Garage()
         g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#A8232B", odometerKm: 1_000))

@@ -7,6 +7,7 @@ import MotorCore
 struct CekMotorWidgetBundle: WidgetBundle {
     var body: some Widget {
         StatusWidget()
+        TripWidget()
         TripLiveActivity()
     }
 }

@@ -21,6 +21,16 @@ enum Theme {
         }
     }
 
+    /// Warna jejak menurut kecepatan (sama di aplikasi dan widget).
+    static func speedColor(kmh: Double) -> Color {
+        switch kmh {
+        case ..<20: return Color(hex: "#30D158")
+        case ..<40: return Color(hex: "#FFD60A")
+        case ..<60: return Color(hex: "#FF9F0A")
+        default: return Color(hex: "#FF453A")
+        }
+    }
+
     static func icon(for status: ComponentStatus) -> String {
         switch status {
         case .overdue: return "exclamationmark.octagon.fill"

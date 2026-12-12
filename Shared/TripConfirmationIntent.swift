@@ -22,10 +22,7 @@ enum PendingDecisionStore {
         let url = AppGroup.widgetSnapshotURL
         guard let data = try? Data(contentsOf: url),
               var snap = try? CoderFactory.decoder().decode(WidgetSnapshot.self, from: data) else { return }
-        if let trip = snap.pendingTrips?.first(where: { $0.id == tripID }) {
-            if confirmed { snap.odometerKm += trip.distanceKm }
-            snap.pendingTrips?.removeAll { $0.id == tripID }
-        }
+        snap.applyAnswer(tripID: tripID, confirmed: confirmed)
         if let out = try? CoderFactory.encoder().encode(snap) {
             try? out.write(to: url, options: .atomic)
         }

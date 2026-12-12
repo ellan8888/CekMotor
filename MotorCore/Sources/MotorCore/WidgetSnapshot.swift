@@ -36,6 +36,55 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
         }
     }
 
+    /// Satu titik jejak untuk peta di widget (sudah dijarangkan).
+    public struct RoutePoint: Codable, Hashable, Sendable {
+        public var lat: Double
+        public var lon: Double
+        public var kmh: Double
+
+        public init(lat: Double, lon: Double, kmh: Double) {
+            self.lat = lat
+            self.lon = lon
+            self.kmh = kmh
+        }
+    }
+
+    /// Kartu perjalanan untuk widget "Perjalanan": info berkendara + jejak peta.
+    public struct TripCard: Codable, Hashable, Sendable, Identifiable {
+        public var id: UUID
+        public var title: String
+        public var startedAt: Date
+        public var endedAt: Date
+        public var distanceKm: Double
+        public var movingSeconds: Double
+        public var maxSpeedKmh: Double
+        public var isPending: Bool
+        public var route: [RoutePoint]
+
+        public init(id: UUID, title: String, startedAt: Date, endedAt: Date, distanceKm: Double,
+                    movingSeconds: Double, maxSpeedKmh: Double, isPending: Bool, route: [RoutePoint]) {
+            self.id = id
+            self.title = title
+            self.startedAt = startedAt
+            self.endedAt = endedAt
+            self.distanceKm = distanceKm
+            self.movingSeconds = movingSeconds
+            self.maxSpeedKmh = maxSpeedKmh
+            self.isPending = isPending
+            self.route = route
+        }
+
+        public init(_ trip: TripSummary, route: [RoutePoint]) {
+            self.init(id: trip.id, title: trip.title, startedAt: trip.startedAt, endedAt: trip.endedAt,
+                      distanceKm: trip.distanceKm, movingSeconds: trip.movingSeconds, maxSpeedKmh: trip.maxSpeedKmh,
+                      isPending: trip.isPending, route: route)
+        }
+
+        public var averageSpeedKmh: Double {
+            movingSeconds > 0 ? distanceKm / (movingSeconds / 3600) : 0
+        }
+    }
+
     public var vehicleName: String
     public var colorHex: String
     public var odometerKm: Double
@@ -45,6 +94,34 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
     public var generatedAt: Date
     /// Opsional supaya snapshot versi lama tetap bisa dibaca.
     public var pendingTrips: [PendingTrip]?
+    /// Perjalanan yang menunggu jawaban (maks. 3, terlama dulu) lalu perjalanan terakhir yang tercatat.
+    public var tripCards: [TripCard]?
+
+    /// Yang ditampilkan widget Perjalanan: yang menunggu jawaban dulu, kalau tidak ada yang terakhir.
+    public var featuredTrip: TripCard? {
+        guard let cards = tripCards, !cards.isEmpty else { return nil }
+        if let pending = cards.first(where: { $0.isPending }) { return pending }
+        return cards.max { $0.startedAt < $1.startedAt }
+    }
+
+    public var pendingTripCount: Int { tripCards?.filter(\.isPending).count ?? pendingTrips?.count ?? 0 }
+
+    /// Dipanggil setelah tombol Ya/Bukan ditekan supaya widget langsung berubah tanpa menunggu aplikasi.
+    public mutating func applyAnswer(tripID: UUID, confirmed: Bool) {
+        if let trip = pendingTrips?.first(where: { $0.id == tripID }) {
+            if confirmed { odometerKm += trip.distanceKm }
+            pendingTrips?.removeAll { $0.id == tripID }
+        }
+        guard var cards = tripCards, let i = cards.firstIndex(where: { $0.id == tripID }) else { return }
+        if confirmed {
+            cards[i].isPending = false
+            // Yang baru dikonfirmasi jadi "perjalanan terakhir"; kartu tercatat lainnya tidak perlu lagi.
+            cards.removeAll { !$0.isPending && $0.id != tripID }
+        } else {
+            cards.remove(at: i)
+        }
+        tripCards = cards
+    }
 
     public static let fileName = "widget-snapshot.json"
 
@@ -66,8 +143,12 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
         self.generatedAt = generatedAt
     }
 
+    /// - Parameters:
+    ///   - pendingTrips: semua perjalanan di garasi (yang menunggu jawaban dan yang terakhir tercatat dipilih di sini).
+    ///   - routeFor: titik jejak sebuah perjalanan (dibaca dari penyimpanan); kosong = widget tanpa peta.
     public static func make(from record: VehicleRecord, pendingTrips: [TripSummary] = [], now: Date = Date(),
-                            settings: EstimatorSettings = .init()) -> WidgetSnapshot {
+                            settings: EstimatorSettings = .init(),
+                            routeFor: (UUID) -> [TrackPoint] = { _ in [] }) -> WidgetSnapshot {
         let map = MaintenanceEstimator.estimates(for: record, now: now, settings: settings)
         let ranked = record.components
             .filter { $0.isEnabled }
@@ -89,6 +170,53 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
         snap.pendingTrips = pendingTrips.filter { $0.isPending && $0.vehicleID == record.id }
             .sorted { $0.startedAt < $1.startedAt }
             .map { PendingTrip(id: $0.id, title: $0.title, distanceKm: $0.distanceKm, startedAt: $0.startedAt) }
+        let mine = pendingTrips.filter { $0.vehicleID == record.id }
+        var cards = mine.filter(\.isPending).sorted { $0.startedAt < $1.startedAt }.prefix(3)
+            .map { TripCard($0, route: RouteSampler.sample(routeFor($0.id))) }
+        if let last = mine.filter(\.countsAsRide).max(by: { $0.startedAt < $1.startedAt }) {
+            cards.append(TripCard(last, route: RouteSampler.sample(routeFor(last.id))))
+        }
+        snap.tripCards = cards
         return snap
+    }
+}
+
+/// Menjarangkan jejak supaya snapshot widget tetap kecil, tetap menyimpan titik awal dan akhir.
+public enum RouteSampler {
+    public static func sample(_ points: [TrackPoint], max limit: Int = 160) -> [WidgetSnapshot.RoutePoint] {
+        guard points.count > 1 else { return [] }
+        let speeds = speedsKmh(points)
+        let indices: [Int]
+        if points.count <= limit {
+            indices = Array(points.indices)
+        } else {
+            let n = points.count - 1
+            indices = (0..<limit).map { $0 * n / (limit - 1) }
+        }
+        var out: [WidgetSnapshot.RoutePoint] = []
+        out.reserveCapacity(indices.count)
+        var prev = 0
+        for i in indices {
+            // Kecepatan titik = rata-rata potongan yang diwakilinya.
+            let lo = min(prev + 1, i)
+            let slice = speeds[lo...i]
+            let kmh = slice.reduce(0, +) / Double(slice.count)
+            out.append(.init(lat: points[i].latitude, lon: points[i].longitude, kmh: kmh))
+            prev = i
+        }
+        return out
+    }
+
+    /// Kecepatan GPS kalau valid, kalau tidak dihitung dari jarak antar titik.
+    static func speedsKmh(_ points: [TrackPoint]) -> [Double] {
+        points.indices.map { i in
+            let p = points[i]
+            if p.speed >= 0 { return p.speed * 3.6 }
+            guard i > 0 else { return 0 }
+            let a = points[i - 1]
+            let dt = p.timestamp.timeIntervalSince(a.timestamp)
+            guard dt > 0 else { return 0 }
+            return Geo.distance(a, p) / dt * 3.6
+        }
     }
 }

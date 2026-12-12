@@ -6,8 +6,15 @@ import MotorCore
 struct TripsView: View {
     @Environment(AppModel.self) private var model
     @Environment(TripRecorder.self) private var recorder
+    @Environment(Router.self) private var router
     @State private var showAutoInfo = false
     @State private var path: [TripSummary] = []
+
+    private func openRequestedTrip() {
+        guard let id = router.openTripID else { return }
+        router.openTripID = nil
+        if let trip = model.garage.trips.first(where: { $0.id == id }) { path = [trip] }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -35,7 +42,9 @@ struct TripsView: View {
             .sheet(isPresented: $showAutoInfo) { AutoTrackSheet().presentationDetents([.medium, .large]) }
             .onAppear {
                 if DemoMode.openTrip, path.isEmpty, let first = model.garage.trips.first { path = [first] }
+                openRequestedTrip()
             }
+            .onChange(of: router.openTripID) { _, _ in openRequestedTrip() }
         }
     }
 
@@ -354,14 +363,7 @@ struct TripMap: View {
 enum SpeedSegments {
     struct Segment { var coords: [CLLocationCoordinate2D]; var color: Color }
 
-    static func color(kmh: Double) -> Color {
-        switch kmh {
-        case ..<20: return Color(hex: "#30D158")
-        case ..<40: return Color(hex: "#FFD60A")
-        case ..<60: return Color(hex: "#FF9F0A")
-        default: return Color(hex: "#FF453A")
-        }
-    }
+    static func color(kmh: Double) -> Color { Theme.speedColor(kmh: kmh) }
 
     /// Gabungkan titik berurutan yang warnanya sama supaya jumlah garis di peta tetap sedikit.
     static func make(_ pts: [TrackPoint]) -> [Segment] {
