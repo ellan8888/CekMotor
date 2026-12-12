@@ -197,7 +197,11 @@ enum MapLayout {
 
     /// Bagian atas peta yang tertutup judul (jejak digeser ke bawahnya).
     static func topReserve(_ family: WidgetFamily) -> CGFloat {
-        family == .systemSmall ? 0.32 : 0
+        switch family {
+        case .systemSmall: return 0.32
+        case .systemMedium: return 0.22   // tombol ‹ › di pojok kanan atas peta
+        default: return 0
+        }
     }
 
     /// Ukuran bidang peta per ukuran widget (dipakai saat membuat gambar peta).
@@ -513,7 +517,10 @@ struct TripWidgetView: View {
 
     /// Penghitung waktu dihitung iOS sendiri, jadi tetap berjalan per detik tanpa pembaruan widget.
     private func timer(_ live: LiveTripState) -> some View {
-        Text(live.startedAt, style: .timer).monospacedDigit().lineLimit(1)
+        HStack(spacing: 3) {
+            Image(systemName: "stopwatch")
+            Text(live.startedAt, style: .timer).monospacedDigit().lineLimit(1)
+        }
     }
 
     private func finishButton(compact: Bool) -> some View {
