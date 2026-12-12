@@ -45,19 +45,47 @@ struct WidgetGalleryView: View {
         var answered = snap
         answered.applyAnswer(tripID: pending.id, confirmed: true)
 
-        let specs: [(String, WidgetFamily, CGSize, WidgetSnapshot)] = [
-            ("large", .systemLarge, CGSize(width: 364, height: 382), snap),
-            ("medium", .systemMedium, CGSize(width: 364, height: 170), snap),
-            ("small", .systemSmall, CGSize(width: 170, height: 170), snap),
-            ("medium-done", .systemMedium, CGSize(width: 364, height: 170), answered),
-        ]
+        let large = CGSize(width: 364, height: 382), medium = CGSize(width: 364, height: 170), small = CGSize(width: 170, height: 170)
+        let ids = snap.pagedTrips.map(\.id.uuidString)
         var out: [Tile] = []
+
+        if DemoMode.widgetGalleryLive {
+            // Contoh "sedang berkendara": separuh jejak perjalanan contoh, mulai 18 menit lalu.
+            let full = pending.route
+            let half = Array(full.prefix(max(2, full.count * 3 / 5)))
+            let live = LiveTripState(startedAt: Date().addingTimeInterval(-18 * 60), isAutomatic: true,
+                                     distanceKm: pending.distanceKm * 0.6, maxSpeedKmh: pending.maxSpeedKmh,
+                                     speedKmh: 34, updatedAt: Date().addingTimeInterval(-70), route: half)
+            let liveIDs = ["live"] + ids
+            for (id, family, size) in [("live-large", WidgetFamily.systemLarge, large),
+                                       ("live-medium", .systemMedium, medium),
+                                       ("live-small", .systemSmall, small)] {
+                let page = TripPage.live(live)
+                let map = await RouteMapRenderer.map(id: "gallery-" + page.mapID, route: live.route,
+                                                     size: MapLayout.mapSize(family, size),
+                                                     topReserve: MapLayout.topReserve(family))
+                out.append(Tile(id: id, family: family, size: size,
+                                entry: TripEntry(date: Date(), snapshot: snap, page: page, map: map, isPlaceholder: false,
+                                                 pageIDs: liveIDs, pageIndex: 0)))
+            }
+            tiles = out
+            return
+        }
+
+        let specs: [(String, WidgetFamily, CGSize, WidgetSnapshot)] = [
+            ("large", .systemLarge, large, snap),
+            ("medium", .systemMedium, medium, snap),
+            ("small", .systemSmall, small, snap),
+            ("medium-done", .systemMedium, medium, answered),
+        ]
         for (id, family, size, s) in specs {
             guard let card = s.featuredTrip else { continue }
             let map = await RouteMapRenderer.map(for: card, size: MapLayout.mapSize(family, size),
                                                  topReserve: MapLayout.topReserve(family))
+            let pageIDs = s.pagedTrips.map(\.id.uuidString)
             out.append(Tile(id: id, family: family, size: size,
-                            entry: TripEntry(date: Date(), snapshot: s, card: card, map: map, isPlaceholder: false)))
+                            entry: TripEntry(date: Date(), snapshot: s, page: .trip(card), map: map, isPlaceholder: false,
+                                             pageIDs: pageIDs, pageIndex: pageIDs.firstIndex(of: card.id.uuidString) ?? 0)))
         }
         tiles = out
     }

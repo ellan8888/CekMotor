@@ -56,6 +56,7 @@ struct CekMotorApp: App {
         recorder.vehicleProvider = { [model] in model.vehicle }
         Router.shared = router
         NotificationManager.shared.model = model
+        // Kembalian: true kalau perjalanan ini ditanyakan ("Tadi naik …?").
         recorder.onFinish = { [model] trip, points in
             try? model.store.saveTripPoints(points, for: trip.id)
             let add = Preferences.defaults.bool(forKey: Preferences.Key.tripsAddToOdometer)
@@ -73,9 +74,24 @@ struct CekMotorApp: App {
                     model.refreshWidgets()
                 }
             }
+            return ask
         }
+        model.onTripsResolved = { [recorder] answers in
+            for (id, confirmed) in answers { recorder.liveActivity.resolve(tripID: id, confirmed: confirmed) }
+        }
+
+        // Tombol di widget, Live Activity, Pusat Kontrol, Action Button.
+        TripControlCenter.finishTrip = { [recorder] in recorder.stopManual() }
+        TripControlCenter.setRecording = { [recorder] on in
+            if on { recorder.startManual() } else { recorder.stopManual() }
+        }
+        TripControlCenter.setAutoTrack = { [recorder] on in recorder.setAutoEnabled(on) }
+        TripControlCenter.answered = { [model] _, _ in model.applyPendingDecisions() }
+
         model.applyPendingDecisions()
-        recorder.liveActivity.endAll()
+        recorder.liveActivity.cleanUp { [model] id in
+            model.garage.trips.first(where: { $0.id == id })?.isPending == true
+        }
         recorder.start()
     }
 
@@ -88,6 +104,9 @@ struct CekMotorApp: App {
             if recorder.isRecording { recorder.stopManual() } else { recorder.startManual() }
         case "komponen":
             router.tab = .vehicle
+        case "berkendara":
+            // Dari widget saat sedang berkendara: buka panel rekam (tanpa menghentikan).
+            router.tab = .trips
         case "konfirmasi":
             model.applyPendingDecisions()
             router.tab = .trips

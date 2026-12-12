@@ -96,6 +96,8 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
     public var pendingTrips: [PendingTrip]?
     /// Perjalanan yang menunggu jawaban (maks. 3, terlama dulu) lalu perjalanan terakhir yang tercatat.
     public var tripCards: [TripCard]?
+    /// Jumlah perjalanan tercatat yang ikut dikirim ke widget.
+    public static let recentRideLimit = 5
 
     /// Yang ditampilkan widget Perjalanan: yang menunggu jawaban dulu, kalau tidak ada yang terakhir.
     public var featuredTrip: TripCard? {
@@ -115,8 +117,10 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
         guard var cards = tripCards, let i = cards.firstIndex(where: { $0.id == tripID }) else { return }
         if confirmed {
             cards[i].isPending = false
-            // Yang baru dikonfirmasi jadi "perjalanan terakhir"; kartu tercatat lainnya tidak perlu lagi.
-            cards.removeAll { !$0.isPending && $0.id != tripID }
+            // Simpan paling banyak `recentRideLimit` perjalanan tercatat (yang terbaru).
+            let keep = Set(cards.filter { !$0.isPending }.sorted { $0.startedAt > $1.startedAt }
+                .prefix(Self.recentRideLimit).map(\.id))
+            cards.removeAll { !$0.isPending && !keep.contains($0.id) }
         } else {
             cards.remove(at: i)
         }
@@ -158,7 +162,7 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
                 if a.1.status != b.1.status { return a.1.status < b.1.status }
                 return (a.1.lifeFraction ?? 2) < (b.1.lifeFraction ?? 2)
             }
-        let items = ranked.prefix(6).map { pair -> Item in
+        let items = ranked.prefix(20).map { pair -> Item in
             let (c, e) = pair
             return Item(name: c.name, icon: c.icon, key: c.key, status: e.status, lifeFraction: e.lifeFraction,
                  detail: Fmt.estimateDetail(e))
@@ -173,8 +177,10 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
         let mine = pendingTrips.filter { $0.vehicleID == record.id }
         var cards = mine.filter(\.isPending).sorted { $0.startedAt < $1.startedAt }.prefix(3)
             .map { TripCard($0, route: RouteSampler.sample(routeFor($0.id))) }
-        if let last = mine.filter(\.countsAsRide).max(by: { $0.startedAt < $1.startedAt }) {
-            cards.append(TripCard(last, route: RouteSampler.sample(routeFor(last.id))))
+        // Beberapa perjalanan terakhir untuk tombol ‹ › di widget (jejaknya dijarangkan lebih kuat).
+        let rides = mine.filter(\.countsAsRide).sorted { $0.startedAt > $1.startedAt }.prefix(Self.recentRideLimit)
+        for (i, ride) in rides.enumerated() {
+            cards.append(TripCard(ride, route: RouteSampler.sample(routeFor(ride.id), max: i == 0 ? 160 : 90)))
         }
         snap.tripCards = cards
         return snap

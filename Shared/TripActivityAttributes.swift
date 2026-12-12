@@ -10,6 +10,12 @@ struct TripActivityAttributes: ActivityAttributes {
         var maxSpeedKmh: Double
         var odometerKm: Double
         var isPaused: Bool
+        /// Perjalanan sudah selesai dan menunggu jawaban "Tadi naik motor?" (tombol Ya/Bukan).
+        var askTripID: UUID? = nil
+        /// Jawaban yang sudah diberikan (tampilan penutup sebentar sebelum hilang).
+        var answer: Bool? = nil
+        /// Perjalanan sudah selesai (tanpa pertanyaan).
+        var finished: Bool? = nil
     }
 
     var vehicleName: String

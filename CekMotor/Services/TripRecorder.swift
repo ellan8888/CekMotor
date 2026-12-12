@@ -2,6 +2,7 @@ import Foundation
 import CoreLocation
 import Observation
 import MotorCore
+import WidgetKit
 
 /// Perekam perjalanan: manual (tombol) dan otomatis (Lacak Otomatis).
 ///
@@ -33,14 +34,16 @@ final class TripRecorder: NSObject {
     private(set) var autoEnabled: Bool
 
     func setAutoEnabled(_ on: Bool) {
-        guard on != autoEnabled else { return }
+        guard on != autoEnabled else { publishControlState(); return }
         autoEnabled = on
         Preferences.defaults.set(on, forKey: Preferences.Key.autoTrackEnabled)
         applyMonitoringMode()
+        publishControlState()
     }
 
     /// Dipanggil saat perjalanan selesai (untuk disimpan ke garasi).
-    @ObservationIgnored var onFinish: (@MainActor (TripSummary, [TrackPoint]) -> Void)?
+    /// Kembalian true = perjalanan ini menunggu jawaban "Tadi naik …?" (Live Activity ikut bertanya).
+    @ObservationIgnored var onFinish: (@MainActor (TripSummary, [TrackPoint]) -> Bool)?
     /// Kendaraan aktif (perjalanan dicatat untuk kendaraan ini).
     @ObservationIgnored var vehicleProvider: (@MainActor () -> VehicleRecord?)?
 
@@ -73,6 +76,8 @@ final class TripRecorder: NSObject {
     func start() {
         recoverInterruptedTrip()
         applyMonitoringMode()
+        if !isRecording { LiveTripState.clear(in: AppGroup.dataDirectory) }
+        publishControlState()
     }
 
     // MARK: Izin
@@ -190,6 +195,8 @@ final class TripRecorder: NSObject {
         if let v = vehicleProvider?() {
             liveActivity.start(vehicle: v.vehicle, startedAt: startedAt ?? time, automatic: origin == .automatic)
         }
+        publishControlState()
+        publishLiveWidget(force: true)
     }
 
     private func finishRecording(endAt: Date) {
@@ -201,19 +208,24 @@ final class TripRecorder: NSObject {
         stopSilenceTimer()
         detector.reset()
         try? FileManager.default.removeItem(at: activeTripURL)
-        liveActivity.end(distanceKm: stats.distanceKm)
 
         let minKm = origin == .automatic ? 0.3 : 0.05
+        var asked: UUID?
         if stats.distanceKm >= minKm, let v = vehicleProvider?() {
             let trip = TripSummary(vehicleID: v.id, startedAt: stats.startedAt ?? startedAt ?? endAt,
                                    endedAt: min(endAt, stats.endedAt ?? endAt),
                                    distanceKm: stats.distanceKm, movingSeconds: stats.movingSeconds,
                                    maxSpeedKmh: stats.maxSpeedKmh, origin: origin, addedToOdometer: false,
                                    title: TripTitle.defaultTitle(for: stats.startedAt ?? endAt))
-            onFinish?(trip, TripProcessor.simplify(TripProcessor.clean(points), tolerance: 2))
+            if onFinish?(trip, TripProcessor.simplify(TripProcessor.clean(points), tolerance: 2)) == true { asked = trip.id }
             lastMessage = nil
         } else if origin == .manual {
             lastMessage = "Perjalanan terlalu pendek, tidak disimpan."
+        }
+        if let asked {
+            liveActivity.ask(tripID: asked, distanceKm: stats.distanceKm)
+        } else {
+            liveActivity.end(distanceKm: stats.distanceKm)
         }
         livePoints = []
         startedAt = nil
@@ -223,6 +235,10 @@ final class TripRecorder: NSObject {
         if autoEnabled {
             if let loc = manager.location { setParkingRegion(at: loc) }
         }
+        LiveTripState.clear(in: AppGroup.dataDirectory)
+        lastWidgetPublish = .distantPast
+        publishControlState()
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKinds.trip)
     }
 
     private func recomputeLiveStats() {
@@ -257,10 +273,43 @@ final class TripRecorder: NSObject {
                 if livePoints.count % 5 == 0 || livePoints.count < 5 { recomputeLiveStats() }
                 persistActiveTrip(force: false)
                 updateLiveActivityIfNeeded()
+                publishLiveWidget(force: false)
                 if origin == .automatic, case .stop(let at) = event {
                     finishRecording(endAt: at)
                 }
             }
+        }
+    }
+
+    // MARK: Widget & Pusat Kontrol
+
+    @ObservationIgnored private var lastWidgetPublish = Date.distantPast
+    @ObservationIgnored private var lastWidgetDistance = 0.0
+
+    /// Tulis status perjalanan langsung untuk widget Perjalanan.
+    /// iOS membatasi jumlah pembaruan widget per hari, jadi dikirim paling cepat tiap 2 menit
+    /// dan hanya kalau sudah bertambah ≥ 250 m (atau saat mulai).
+    private func publishLiveWidget(force: Bool) {
+        guard case .recording(let origin) = phase, let startedAt else { return }
+        let now = Date()
+        if !force {
+            guard now.timeIntervalSince(lastWidgetPublish) >= 120,
+                  liveDistanceKm - lastWidgetDistance >= 0.25 else { return }
+        }
+        lastWidgetPublish = now
+        lastWidgetDistance = liveDistanceKm
+        LiveTripState(startedAt: startedAt, isAutomatic: origin == .automatic, distanceKm: liveDistanceKm,
+                      maxSpeedKmh: liveMaxSpeedKmh, speedKmh: liveSpeedKmh, updatedAt: now,
+                      route: RouteSampler.sample(livePoints, max: 120))
+            .save(to: AppGroup.dataDirectory)
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKinds.trip)
+    }
+
+    /// Status untuk tombol Rekam / Lacak Otomatis di Pusat Kontrol.
+    private func publishControlState() {
+        ControlState(autoTrackEnabled: autoEnabled, isRecording: isRecording).save(to: AppGroup.dataDirectory)
+        if #available(iOS 18.0, *) {
+            ControlCenter.shared.reloadAllControls()
         }
     }
 
@@ -335,7 +384,7 @@ final class TripRecorder: NSObject {
                                movingSeconds: stats.movingSeconds, maxSpeedKmh: stats.maxSpeedKmh,
                                origin: active.origin, addedToOdometer: false)
         trip.title = TripTitle.defaultTitle(for: trip.startedAt) + " (dipulihkan)"
-        onFinish?(trip, TripProcessor.simplify(TripProcessor.clean(active.points), tolerance: 2))
+        _ = onFinish?(trip, TripProcessor.simplify(TripProcessor.clean(active.points), tolerance: 2))
         lastMessage = "Perjalanan yang terputus sudah dipulihkan."
     }
 }

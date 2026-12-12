@@ -180,6 +180,59 @@ final class GarageTests: XCTestCase {
         XCTAssertEqual(snap.pendingTripCount, 0)
     }
 
+    func testWidgetPager() {
+        var store = WidgetPageStore()
+        let ids = ["a", "b", "c"]
+        let now = Date()
+        XCTAssertEqual(store.index(for: "trip", ids: ids, now: now), 0)
+        XCTAssertEqual(WidgetPageStore.neighbor(of: 0, in: ids, delta: 1), "b")
+        XCTAssertEqual(WidgetPageStore.neighbor(of: 0, in: ids, delta: -1), "c")   // berputar
+        XCTAssertNil(WidgetPageStore.neighbor(of: 0, in: ["a"], delta: 1))
+        store.select("c", for: "trip", at: now)
+        XCTAssertEqual(store.index(for: "trip", ids: ids, now: now.addingTimeInterval(60)), 2)
+        XCTAssertEqual(store.index(for: "status", ids: ids, now: now), 0)          // per widget
+        XCTAssertEqual(store.index(for: "trip", ids: ["a", "b"], now: now), 0)     // item hilang → utama
+        XCTAssertEqual(store.index(for: "trip", ids: ids, now: now.addingTimeInterval(31 * 60)), 0) // kedaluwarsa
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        store.save(to: dir)
+        XCTAssertEqual(WidgetPageStore.load(from: dir).index(for: "trip", ids: ids, now: now), 2)
+
+        let live = LiveTripState(startedAt: now, isAutomatic: true, distanceKm: 2, maxSpeedKmh: 50, speedKmh: 30,
+                                 updatedAt: now, route: [])
+        live.save(to: dir)
+        XCTAssertEqual(LiveTripState.load(from: dir, now: now)?.distanceKm, 2)
+        XCTAssertNil(LiveTripState.load(from: dir, now: now.addingTimeInterval(16 * 60)))  // basi
+        LiveTripState.clear(in: dir)
+        XCTAssertNil(LiveTripState.load(from: dir, now: now))
+
+        XCTAssertFalse(ControlState.load(from: dir).autoTrackEnabled)
+        ControlState(autoTrackEnabled: true, isRecording: false).save(to: dir)
+        XCTAssertTrue(ControlState.load(from: dir).autoTrackEnabled)
+    }
+
+    func testPagedTripsKeepsRecentRides() {
+        var g = Garage()
+        let id = g.addVehicle(Vehicle(name: "Redo", model: .nmaxOld, colorHex: "#A8232B", odometerKm: 0))
+        let now = Date()
+        var rides: [TripSummary] = []
+        for i in 0..<7 {
+            let t = TripSummary(vehicleID: id, startedAt: now.addingTimeInterval(Double(-i) * 3600), endedAt: now,
+                                distanceKm: 1, movingSeconds: 60, maxSpeedKmh: 30, origin: .manual, addedToOdometer: false)
+            rides.append(t)
+            g.addTrip(t, addToOdometer: false)
+        }
+        let pending = TripSummary(vehicleID: id, startedAt: now.addingTimeInterval(-60), endedAt: now,
+                                  distanceKm: 3, movingSeconds: 200, maxSpeedKmh: 40, origin: .automatic, addedToOdometer: false)
+        g.addPendingTrip(pending)
+        var snap = WidgetSnapshot.make(from: g.vehicles[0], pendingTrips: g.trips)
+        XCTAssertEqual(snap.pagedTrips.map(\.id), [pending.id] + rides.prefix(5).map(\.id))
+        snap.applyAnswer(tripID: pending.id, confirmed: true)
+        XCTAssertEqual(snap.pagedTrips.map(\.id), [pending.id] + rides.prefix(4).map(\.id))
+        XCTAssertEqual(snap.featuredTrip?.id, pending.id)
+    }
+
     func testRouteSamplerFallbackSpeed() {
         let t = Date()
         let pts = [TrackPoint(latitude: 0, longitude: 0, timestamp: t, speed: -1, horizontalAccuracy: 5),

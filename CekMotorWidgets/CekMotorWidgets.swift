@@ -9,6 +9,10 @@ struct CekMotorWidgetBundle: WidgetBundle {
         StatusWidget()
         TripWidget()
         TripLiveActivity()
+        if #available(iOSApplicationExtension 18.0, *) {
+            RecordControl()
+            AutoTrackControl()
+        }
     }
 }
 
@@ -18,6 +22,21 @@ struct StatusEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
     let isPlaceholder: Bool
+    /// Halaman komponen (tombol ‹ ›): kecil = 1 komponen per halaman, sedang = 3.
+    var pageIDs: [String] = []
+    var pageIndex: Int = 0
+    var relevance: TimelineEntryRelevance? = nil
+
+    static func itemID(_ item: WidgetSnapshot.Item) -> String { item.key ?? item.name }
+
+    static func pageSize(_ family: WidgetFamily) -> Int { family == .systemMedium ? 3 : 1 }
+
+    /// Komponen yang tampil di halaman aktif.
+    func items(for family: WidgetFamily) -> [WidgetSnapshot.Item] {
+        let size = Self.pageSize(family)
+        let start = min(pageIndex * size, max(0, snapshot.items.count - 1))
+        return Array(snapshot.items.dropFirst(start).prefix(size))
+    }
 }
 
 struct StatusProvider: TimelineProvider {
@@ -30,16 +49,38 @@ struct StatusProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
-        let entry = load() ?? StatusEntry(date: Date(), snapshot: .placeholder, isPlaceholder: true)
+        var entry = load() ?? StatusEntry(date: Date(), snapshot: .placeholder, isPlaceholder: true)
+        if !entry.isPlaceholder { paginate(&entry, family: context.family) }
         // Perbarui tiap 6 jam (estimasi berbasis waktu ikut bergeser); aplikasi juga memicu reload saat data berubah.
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(6 * 3600))))
+        // Kalau sedang di halaman lain, kembali ke halaman utama setelah batas waktunya.
+        let next = entry.pageIndex != 0 ? WidgetPageStore.timeout + 60 : 6 * 3600
+        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(next))))
+    }
+
+    private func paginate(_ entry: inout StatusEntry, family: WidgetFamily) {
+        guard family == .systemSmall || family == .systemMedium else { return }
+        let size = StatusEntry.pageSize(family)
+        let items = entry.snapshot.items
+        let ids = stride(from: 0, to: items.count, by: size).map { StatusEntry.itemID(items[$0]) }
+        entry.pageIDs = ids
+        entry.pageIndex = WidgetPageStore.load(from: AppGroup.dataDirectory).index(for: WidgetKinds.status, ids: ids)
+    }
+
+    /// Smart Stack: naik ke atas saat ada yang perlu dijawab atau komponen yang sudah waktunya.
+    static func relevance(_ snap: WidgetSnapshot) -> TimelineEntryRelevance {
+        if snap.pendingTripCount > 0 { return TimelineEntryRelevance(score: 70, duration: 6 * 3600) }
+        switch snap.items.first?.status {
+        case .overdue: return TimelineEntryRelevance(score: 50, duration: 12 * 3600)
+        case .dueSoon: return TimelineEntryRelevance(score: 25, duration: 12 * 3600)
+        default: return TimelineEntryRelevance(score: 1)
+        }
     }
 
     private func load() -> StatusEntry? {
         guard AppGroup.isShared,
               let data = try? Data(contentsOf: AppGroup.widgetSnapshotURL),
               let snap = try? CoderFactory.decoder().decode(WidgetSnapshot.self, from: data) else { return nil }
-        return StatusEntry(date: Date(), snapshot: snap, isPlaceholder: false)
+        return StatusEntry(date: Date(), snapshot: snap, isPlaceholder: false, relevance: Self.relevance(snap))
     }
 }
 
@@ -47,7 +88,7 @@ struct StatusProvider: TimelineProvider {
 
 struct StatusWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "CekMotorStatus", provider: StatusProvider()) { entry in
+        StaticConfiguration(kind: WidgetKinds.status, provider: StatusProvider()) { entry in
             StatusWidgetView(entry: entry)
                 .containerBackground(for: .widget) { WidgetBackground(hex: entry.snapshot.colorHex) }
                 .widgetURL(URL(string: "cekmotor://komponen"))
@@ -107,12 +148,16 @@ struct StatusWidgetView: View {
         }
     }
 
+    private var pager: some View {
+        PagerControl(kind: WidgetKinds.status, ids: entry.pageIDs, index: entry.pageIndex)
+    }
+
     private var small: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             header
             odometer
             Spacer(minLength: 0)
-            if let top = snap.items.first {
+            if let top = entry.items(for: .systemSmall).first {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
                         ComponentGlyph(key: top.key ?? "", color: Theme.color(for: top.status), fallbackSymbol: top.icon)
@@ -122,6 +167,9 @@ struct StatusWidgetView: View {
                     LifeBar(fraction: top.lifeFraction, status: top.status)
                     Text(top.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
+            }
+            if entry.pageIDs.count > 1 {
+                pager.frame(maxWidth: .infinity)
             }
         }
         .foregroundStyle(.white)
@@ -133,6 +181,7 @@ struct StatusWidgetView: View {
                 header
                 odometer
                 Spacer(minLength: 0)
+                if entry.pageIDs.count > 1 { pager }
                 Link(destination: URL(string: "cekmotor://rekam")!) {
                     Label("Rekam", systemImage: "record.circle")
                         .font(.caption.weight(.bold))
@@ -142,7 +191,7 @@ struct StatusWidgetView: View {
             }
             .frame(maxWidth: 120, alignment: .leading)
             VStack(alignment: .leading, spacing: 7) {
-                ForEach(Array(snap.items.prefix(3).enumerated()), id: \.offset) { _, item in
+                ForEach(Array(entry.items(for: .systemMedium).enumerated()), id: \.offset) { _, item in
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 5) {
                             ComponentGlyph(key: item.key ?? "", color: Theme.color(for: item.status), fallbackSymbol: item.icon)
@@ -288,20 +337,32 @@ struct TripLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack {
-                        Label(context.attributes.vehicleName, systemImage: "scooter")
-                        Spacer()
-                        Text(context.attributes.startedAt, style: .timer).monospacedDigit()
-                        Spacer()
-                        Text("ODO \(Fmt.int(context.state.odometerKm))")
+                    VStack(spacing: 8) {
+                        HStack {
+                            Label(context.attributes.vehicleName, systemImage: "scooter")
+                            Spacer()
+                            Text(context.attributes.startedAt, style: .timer).monospacedDigit()
+                            Spacer()
+                            Text("ODO \(Fmt.int(context.state.odometerKm))")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        if context.state.answer == nil, let ask = context.state.askTripID {
+                            Text("Tadi naik \(context.attributes.vehicleName)?").font(.subheadline.weight(.bold))
+                            TripActivityButtons.answer(tripID: ask, vehicleName: context.attributes.vehicleName)
+                        } else if context.state.askTripID == nil, context.state.finished != true, context.state.answer == nil {
+                            TripActivityButtons.finish(wide: true)
+                        }
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 }
             } compactLeading: {
                 Image(systemName: "scooter").foregroundStyle(Theme.glow)
             } compactTrailing: {
-                Text(Fmt.tripDistance(context.state.distanceKm)).monospacedDigit().font(.caption.weight(.semibold))
+                if context.state.askTripID != nil && context.state.answer == nil {
+                    Image(systemName: "questionmark.bubble.fill").foregroundStyle(Theme.glow)
+                } else {
+                    Text(Fmt.tripDistance(context.state.distanceKm)).monospacedDigit().font(.caption.weight(.semibold))
+                }
             } minimal: {
                 Image(systemName: "scooter").foregroundStyle(Theme.glow)
             }
@@ -313,26 +374,126 @@ struct TripLiveActivity: Widget {
 struct LockScreenTripView: View {
     let context: ActivityViewContext<TripActivityAttributes>
 
+    private var state: TripActivityAttributes.ContentState { context.state }
+
     var body: some View {
-        HStack(spacing: 16) {
-            ZStack {
-                Circle().fill(Theme.glow.opacity(0.2))
-                Image(systemName: "scooter").font(.title2).foregroundStyle(Theme.glow)
-            }
-            .frame(width: 50, height: 50)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(context.attributes.isAutomatic ? "Merekam otomatis" : "Merekam perjalanan")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(Fmt.tripDistance(context.state.distanceKm))
-                    .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(context.attributes.startedAt, style: .timer).font(.headline).monospacedDigit()
-                Text(Fmt.speed(context.state.speedKmh)).font(.subheadline).foregroundStyle(.secondary)
+        Group {
+            if let answer = state.answer {
+                answered(answer)
+            } else if let ask = state.askTripID {
+                question(ask)
+            } else if state.finished == true {
+                finished
+            } else {
+                recording
             }
         }
         .padding(16)
         .foregroundStyle(.white)
+    }
+
+    private var icon: some View {
+        ZStack {
+            Circle().fill(Theme.glow.opacity(0.2))
+            Image(systemName: "scooter").font(.title2).foregroundStyle(Theme.glow)
+        }
+        .frame(width: 50, height: 50)
+    }
+
+    private var recording: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 16) {
+                icon
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(context.attributes.isAutomatic ? "Merekam otomatis" : "Merekam perjalanan")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(Fmt.tripDistance(state.distanceKm))
+                        .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(context.attributes.startedAt, style: .timer).font(.headline).monospacedDigit()
+                    Text(Fmt.speed(state.speedKmh)).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            TripActivityButtons.finish(wide: true)
+        }
+    }
+
+    private func question(_ tripID: UUID) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "questionmark.bubble.fill").font(.title2).foregroundStyle(Theme.glow)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tadi naik \(context.attributes.vehicleName)?").font(.headline)
+                    Text("\(Fmt.tripDistance(state.distanceKm)) · mulai \(Fmt.time(context.attributes.startedAt))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            TripActivityButtons.answer(tripID: tripID, vehicleName: context.attributes.vehicleName)
+        }
+    }
+
+    private func answered(_ yes: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: yes ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.title).foregroundStyle(yes ? Color(hex: "#30D158") : Color.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(yes ? "Perjalanan dicatat" : "Tidak dicatat").font(.headline)
+                Text(yes ? "+\(Fmt.tripDistance(state.distanceKm)) ke odometer \(context.attributes.vehicleName)"
+                         : "Tidak ditambahkan ke \(context.attributes.vehicleName)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var finished: some View {
+        HStack(spacing: 16) {
+            icon
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Perjalanan selesai").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(Fmt.tripDistance(state.distanceKm))
+                    .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+            }
+            Spacer()
+            Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(Color(hex: "#30D158"))
+        }
+    }
+}
+
+/// Tombol yang dipakai di layar kunci dan Dynamic Island.
+enum TripActivityButtons {
+    static func finish(wide: Bool) -> some View {
+        Button(intent: FinishTripIntent()) {
+            Label("Selesai", systemImage: "stop.fill")
+                .font(.subheadline.weight(.bold))
+                .frame(maxWidth: wide ? .infinity : nil)
+                .padding(.horizontal, wide ? 0 : 16)
+                .padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: "#FF453A")))
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(.plain)
+    }
+
+    static func answer(tripID: UUID, vehicleName: String) -> some View {
+        HStack(spacing: 8) {
+            Button(intent: ConfirmTripIntent(tripID: tripID, confirmed: false)) {
+                Text("Bukan").font(.subheadline.weight(.bold))
+                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.16)))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            Button(intent: ConfirmTripIntent(tripID: tripID, confirmed: true)) {
+                Text("Ya, naik \(vehicleName)").font(.subheadline.weight(.bold)).lineLimit(1)
+                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: "#30D158")))
+                    .foregroundStyle(.black)
+            }
+            .buttonStyle(.plain)
+        }
     }
 }

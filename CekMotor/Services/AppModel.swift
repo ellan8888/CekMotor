@@ -111,14 +111,20 @@ final class AppModel {
     // MARK: Konfirmasi perjalanan otomatis
 
     /// Terapkan jawaban dari widget/notifikasi, lalu jawab otomatis perjalanan yang terlalu lama menunggu (kalau diatur).
+    /// Dipanggil setiap kali perjalanan yang menunggu jawaban terjawab (dari mana pun),
+    /// mis. untuk menutup Live Activity yang sedang bertanya.
+    @ObservationIgnored var onTripsResolved: (([(UUID, Bool)]) -> Void)?
+
     func applyPendingDecisions(now: Date = Date()) {
         let decisions = TripDecisionQueue.drain(directory: AppGroup.dataDirectory)
         let addToOdo = Preferences.defaults.bool(forKey: Preferences.Key.tripsAddToOdometer)
         var resolved: [UUID] = []
+        var answers: [(UUID, Bool)] = []
         var changed = false
         for d in decisions.sorted(by: { $0.decidedAt < $1.decidedAt }) {
             if garage.resolveTrip(d.tripID, confirmed: d.confirmed, addToOdometer: addToOdo) {
                 resolved.append(d.tripID)
+                answers.append((d.tripID, d.confirmed))
                 changed = true
             }
         }
@@ -127,11 +133,13 @@ final class AppModel {
             for t in garage.pendingTrips() where now.timeIntervalSince(t.endedAt) > Double(days) * 86_400 {
                 if garage.resolveTrip(t.id, confirmed: true, addToOdometer: addToOdo) {
                     resolved.append(t.id)
+                    answers.append((t.id, true))
                     changed = true
                 }
             }
         }
         if !resolved.isEmpty { NotificationManager.shared.clear(tripIDs: resolved) }
+        if !answers.isEmpty { onTripsResolved?(answers) }
         if changed { saveNow() } else if !decisions.isEmpty { refreshWidgets() }
     }
 
@@ -146,6 +154,7 @@ final class AppModel {
             }
         }
         NotificationManager.shared.clear(tripIDs: [id])
+        onTripsResolved?([(id, confirmed)])
         saveNow()
     }
 

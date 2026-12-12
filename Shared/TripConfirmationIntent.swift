@@ -29,8 +29,10 @@ enum PendingDecisionStore {
     }
 }
 
-/// Tombol Ya/Bukan di widget (iOS 17, widget interaktif).
-struct ConfirmTripIntent: AppIntent {
+/// Tombol Ya/Bukan di widget dan Live Activity.
+/// LiveActivityIntent = dijalankan di proses aplikasi (iOS menghidupkannya di latar belakang kalau perlu),
+/// jadi odometer langsung bertambah dan Live Activity yang bertanya bisa ditutup.
+struct ConfirmTripIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Konfirmasi perjalanan"
     static var description = IntentDescription("Menjawab apakah perjalanan otomatis tadi memakai motor ini.")
     static var isDiscoverable: Bool = false
@@ -51,6 +53,8 @@ struct ConfirmTripIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: tripID) {
             PendingDecisionStore.record(tripID: id, confirmed: confirmed)
+            let answer = confirmed
+            await MainActor.run { TripControlCenter.answered?(id, answer) }
         }
         return .result()
     }
